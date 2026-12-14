@@ -41,6 +41,7 @@ type TrafficStats struct {
 	UploadBytesPerSec   int64  `json:"upload_bytes_per_sec"`
 	DownloadBytesPerSec int64  `json:"download_bytes_per_sec"`
 	ActiveConnections   int64  `json:"active_connections"`
+	UptimeSec           int64  `json:"uptime_sec"`
 	Timestamp           string `json:"timestamp"`
 }
 

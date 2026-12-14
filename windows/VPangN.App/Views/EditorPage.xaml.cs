@@ -60,9 +60,15 @@ public sealed partial class EditorPage : Page
         }
     }
 
-    private void OnCodeEditorSyncRequested(string json, IReadOnlyList<JsonDiagnostic> diagnostics)
+    private void OnCodeEditorSyncRequested(string json, IReadOnlyList<JsonDiagnostic> diagnostics, ConfigChangeOrigin origin)
     {
         CodeEditor.SetContentAndDiagnostics(json, diagnostics);
+        // Never overwrite NodeForm TextBoxes while the user is actively typing inside them!
+        if (origin == ConfigChangeOrigin.NodeForm)
+        {
+            RefreshValidationAndTestOutputs();
+            return;
+        }
         RefreshAllViews();
     }
 

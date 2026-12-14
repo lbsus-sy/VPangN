@@ -7,13 +7,6 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Padding="28,16,28,24" Spacing="16" MaxWidth="1180">
 
-            <!-- Error Banner (shown only on error) -->
-            <InfoBar
-                x:Name="ErrorInfoBar"
-                IsOpen="False"
-                Severity="Error"
-                Title="操作提示" />
-
             <!-- Top 2-Column Hero Layout -->
             <Grid ColumnSpacing="20">
                 <Grid.ColumnDefinitions>
@@ -178,7 +171,9 @@
                             Style="{StaticResource VpCaptionMutedStyle}" />
                     </Grid>
 
-                    <StackPanel x:Name="QuickSwitchStrip" Orientation="Horizontal" Spacing="10" />
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="QuickSwitchStrip" Orientation="Horizontal" Spacing="10" Padding="0,0,0,4" />
+                    </ScrollViewer>
                 </StackPanel>
             </Border>
 

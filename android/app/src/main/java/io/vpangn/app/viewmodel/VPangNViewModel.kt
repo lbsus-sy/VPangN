@@ -117,7 +117,10 @@ class VPangNViewModel(
                 uploadBps = traffic.uploadBytesPerSec.toDouble(),
                 downloadBps = traffic.downloadBytesPerSec.toDouble()
             )).takeLast(36)
-            st.copy(traffic = traffic, trafficHistory = updated)
+            val nextEngine = if (st.engine.running && traffic.uptimeSec > 0) {
+                st.engine.copy(uptimeSec = traffic.uptimeSec)
+            } else st.engine
+            st.copy(engine = nextEngine, traffic = traffic, trafficHistory = updated)
         }
     }
 
@@ -198,6 +201,13 @@ class VPangNViewModel(
     }
 
     fun setConnectionMode(mode: String, chainWarp: Boolean? = null) {
+        val wantsCustom = mode == VPangNConstants.MODE_CUSTOM || mode == VPangNConstants.MODE_CHAIN_WARP || chainWarp == true
+        if (wantsCustom && configStore.currentConfig.nodes.isEmpty()) {
+            _uiState.update {
+                it.copy(errorMessage = "尚未匯入任何自訂節點：請先至「節點庫」匯入節點連結或訂閱後再切換。")
+            }
+            return
+        }
         scope.launch {
             try {
                 configStore.commitVisualChange(ConfigOrigin.QUICK_ACTION) { cfg ->
@@ -328,6 +338,8 @@ class VPangNViewModel(
             try {
                 _uiState.update { it.copy(statusBanner = "正在掃描最快 WARP Anycast 端點…") }
                 val res = core.scanWarpEndpoints(16, applyBest = true)
+                val refreshedCfg = core.getConfig()
+                configStore.loadFromCore(refreshedCfg)
                 val best = res.best
                 _uiState.update {
                     if (best != null) {
@@ -528,8 +540,22 @@ class VPangNViewModel(
     }
 
     fun toggleLabsHttpsRewrite(enabled: Boolean) {
-        configStore.commitVisualChange(ConfigOrigin.QUICK_ACTION) { cfg ->
-            cfg.copy(labs = cfg.labs.copy(httpsRewrite = cfg.labs.httpsRewrite.copy(enabled = enabled)))
+        scope.launch {
+            try {
+                configStore.commitVisualChange(ConfigOrigin.QUICK_ACTION) { cfg ->
+                    cfg.copy(labs = cfg.labs.copy(httpsRewrite = cfg.labs.httpsRewrite.copy(enabled = enabled)))
+                }
+                val saved = core.saveConfig(configStore.currentConfig, reload = false)
+                configStore.markSaved(saved)
+                _uiState.update {
+                    it.copy(
+                        statusBanner = if (enabled) "實驗室 HTTPS 重寫已啟用" else "實驗室 HTTPS 重寫已關閉",
+                        errorMessage = null
+                    )
+                }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "儲存實驗室設定失敗：${ex.message}") }
+            }
         }
     }
 }

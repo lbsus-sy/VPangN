@@ -44,6 +44,7 @@ public sealed class TrafficStats
     [JsonPropertyName("upload_bytes_per_sec")] public long UploadBytesPerSec { get; set; }
     [JsonPropertyName("download_bytes_per_sec")] public long DownloadBytesPerSec { get; set; }
     [JsonPropertyName("active_connections")] public long ActiveConnections { get; set; }
+    [JsonPropertyName("uptime_sec")] public long UptimeSec { get; set; }
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 }
 
@@ -250,11 +251,18 @@ public sealed class SystemStatusResponse
     [JsonPropertyName("elevated")] public bool Elevated { get; set; }
     [JsonPropertyName("wintun_embedded")] public bool WintunEmbedded { get; set; }
     [JsonPropertyName("tun_enabled")] public bool TunEnabled { get; set; }
+    [JsonPropertyName("set_system_proxy")] public bool SetSystemProxy { get; set; }
     [JsonPropertyName("strict_route")] public bool StrictRoute { get; set; }
     [JsonPropertyName("prevent_dns_leak")] public bool PreventDnsLeak { get; set; }
     [JsonPropertyName("ipc_pipe")] public string IpcPipe { get; set; } = string.Empty;
     [JsonPropertyName("dns_leak_audit")] public DnsLeakAuditDto DnsLeakAudit { get; set; } = new();
     [JsonPropertyName("network_watchdog")] public NetworkWatchdogStatusDto NetworkWatchdog { get; set; } = new();
+}
+
+public sealed class SetSystemProxyResponse
+{
+    [JsonPropertyName("set_system_proxy")] public bool SetSystemProxy { get; set; }
+    [JsonPropertyName("status")] public EngineStatus Status { get; set; } = new();
 }
 
 public sealed class SetTunResponse

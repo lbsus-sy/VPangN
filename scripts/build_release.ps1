@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = "v1.0.0",
+    [string]$Version = "v1.0.1",
     [switch]$SkipCore,
     [switch]$SkipAndroid
 )
@@ -91,7 +91,7 @@ Write-Output "[4/4] Packaging $ZipPath..."
 一、Windows 10 / 11 (x64) 使用方式
 1. 解壓縮整個資料夾（請勿直接在壓縮檔內雙擊執行）。
 2. 進入 Windows-x64\ 資料夾，雙擊啟動 VPangN.App.exe（免安裝 .NET Runtime，已內含全部依賴）。
-3. 新手一鍵秒連：直接點擊首頁中央大按鈕，程式將自動向 Cloudflare WARP 註冊加密金鑰並建立安全代理通道（預設本地代理 127.0.0.1:20808）。
+3. 新手一鍵秒連：直接點擊首頁中央大按鈕，程式將自動向 Cloudflare WARP 註冊加密金鑰、建立安全代理通道（127.0.0.1:20808），並自動設定 Windows 系統代理，免任何手動設定即可讓瀏覽器立刻加速上網（中斷或關閉程式時會自動還原系統代理）。
 4. 開啟 WinTUN 全域系統代理（推薦）：
    - 前往左側「設定與關於」→ 點擊「安裝並啟動背景服務 (UAC)」。
    - 安裝完成後，以後只需一般權限開啟 VPangN，即可一鍵開啟 WinTUN 全域通道（零洩漏 DNS 劫持 + 斷網／休眠自動重連）。

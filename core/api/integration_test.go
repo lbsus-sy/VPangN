@@ -224,6 +224,7 @@ func TestE2EProxyStartHotSwitchAndShieldsAdBlock(t *testing.T) {
 	cfg.Engine.MixedInbound.Enabled = true
 	cfg.Engine.MixedInbound.Listen = "127.0.0.1"
 	cfg.Engine.MixedInbound.Port = mixedPort
+	cfg.Engine.MixedInbound.SetSystemProxy = false
 	cfg.Engine.ClashAPI.ExternalController = "" // In-process selector switching needs no extra port
 	cfg.Routing.AutoDetectInterface = false
 	// Keep local DNS simple (avoid remote DoH dial in offline local test)

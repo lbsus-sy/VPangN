@@ -86,7 +86,7 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<RouteRuleConfig> RoutingRules { get; } = [];
     public ObservableCollection<RuleSetConfig> RuleSets { get; } = [];
     public ObservableCollection<ValidationError> ValidationMessages { get; } = [];
-    public event Action<string, IReadOnlyList<JsonDiagnostic>>? CodeEditorSyncRequested;
+    public event Action<string, IReadOnlyList<JsonDiagnostic>, ConfigChangeOrigin>? CodeEditorSyncRequested;
 
     // --- Settings / Theme ---
     [ObservableProperty] private string _selectedTheme = "Default"; // Default | Dark | Light
@@ -99,6 +99,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _isCoreElevated;
     [ObservableProperty] private bool _isWintunEmbedded = true;
     [ObservableProperty] private bool _isTunEnabled;
+    [ObservableProperty] private bool _setSystemProxyEnabled = true;
     [ObservableProperty] private bool _strictRouteEnabled = true;
     [ObservableProperty] private bool _preventDnsLeakEnabled = true;
     [ObservableProperty] private bool _dnsLeakProtected = true;
@@ -279,6 +280,17 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task SetModeAsync(string mode, bool? chainWarp = null, CancellationToken ct = default)
     {
         if (_api is null) return;
+        bool wantsCustom = mode == VPangNConstants.ModeCustom || mode == VPangNConstants.ModeChainWarp || chainWarp == true;
+        if (wantsCustom && ConfigStore.CurrentConfig.Nodes.Count == 0)
+        {
+            _dispatchUI(() =>
+            {
+                WarpChainEnabled = false;
+                OnPropertyChanged(nameof(WarpChainEnabled));
+                LastError = "尚未匯入任何自訂節點：請先至「節點庫 & WARP」貼上節點連結或訂閱後，再切換自訂節點／鏈式落地模式。";
+            });
+            return;
+        }
         try
         {
             ConfigStore.CommitVisualChange(cfg =>
@@ -304,12 +316,18 @@ public sealed partial class MainViewModel : ObservableObject
             _dispatchUI(() =>
             {
                 ApplyStatusEnvelope(env);
+                LastError = null;
                 StatusBannerMessage = $"已切換模式：{mode}";
             });
         }
         catch (Exception ex)
         {
-            _dispatchUI(() => LastError = $"切換模式失敗：{ex.Message}");
+            _dispatchUI(() =>
+            {
+                WarpChainEnabled = ConfigStore.CurrentConfig.Warp.ChainDetour.Enabled;
+                OnPropertyChanged(nameof(WarpChainEnabled));
+                LastError = $"切換模式失敗：{ex.Message}";
+            });
         }
     }
 
@@ -599,6 +617,28 @@ public sealed partial class MainViewModel : ObservableObject
         _ = ValidateCurrentConfigAsync();
     }
 
+    public async Task DeleteNodeAtAsync(int index, CancellationToken ct = default)
+    {
+        DeleteNodeAt(index);
+        if (_api is not null)
+        {
+            try
+            {
+                await ConfigStore.SaveToCoreAsync(_api, reload: IsConnected, ct).ConfigureAwait(false);
+                _dispatchUI(() => StatusBannerMessage = "已刪除節點並同步設定");
+            }
+            catch (Exception ex)
+            {
+                _dispatchUI(() => LastError = $"刪除節點同步失敗：{ex.Message}");
+            }
+        }
+    }
+
+    public void DismissError()
+    {
+        LastError = null;
+    }
+
     public void NotifyThemeChanged(string theme)
     {
         SelectedTheme = theme;
@@ -657,8 +697,38 @@ public sealed partial class MainViewModel : ObservableObject
             _dispatchUI(() =>
             {
                 IsTunEnabled = ConfigStore.CurrentConfig.Engine.Tun.Enabled;
+                OnPropertyChanged(nameof(IsTunEnabled));
                 LastError = ex.Message;
                 StatusBannerMessage = "WinTUN 切換失敗（需背景系統服務權限）";
+            });
+        }
+    }
+
+    public async Task SetSystemProxyAsync(bool enabled, CancellationToken ct = default)
+    {
+        if (_api is null) return;
+        try
+        {
+            var resp = await _api.SetSystemProxyAsync(enabled, ct).ConfigureAwait(false);
+            var cfg = await _api.GetConfigAsync(ct).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                ConfigStore.LoadFromServer(cfg);
+                ApplyEngineStatus(resp.Status);
+                SetSystemProxyEnabled = resp.SetSystemProxy;
+                StatusBannerMessage = resp.SetSystemProxy
+                    ? "已開啟自動系統代理（瀏覽器連線即自動走 VPangN）"
+                    : "已關閉自動系統代理（僅提供本地端口 127.0.0.1:20808）";
+                LastError = null;
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() =>
+            {
+                SetSystemProxyEnabled = ConfigStore.CurrentConfig.Engine.MixedInbound.SetSystemProxy;
+                OnPropertyChanged(nameof(SetSystemProxyEnabled));
+                LastError = $"切換系統代理失敗：{ex.Message}";
             });
         }
     }
@@ -723,6 +793,7 @@ public sealed partial class MainViewModel : ObservableObject
         IsCoreElevated = sys.Elevated;
         IsWintunEmbedded = sys.WintunEmbedded;
         IsTunEnabled = sys.TunEnabled;
+        SetSystemProxyEnabled = sys.SetSystemProxy;
         StrictRouteEnabled = sys.StrictRoute;
         PreventDnsLeakEnabled = sys.PreventDnsLeak;
         if (!string.IsNullOrWhiteSpace(sys.IpcPipe)) IpcPipeDisplay = sys.IpcPipe;
@@ -775,6 +846,7 @@ public sealed partial class MainViewModel : ObservableObject
             IsConfigDirty = ConfigStore.IsDirty;
             ActiveMode = cfg.Meta.ActiveMode;
             WarpChainEnabled = cfg.Warp.ChainDetour.Enabled;
+            SetSystemProxyEnabled = cfg.Engine.MixedInbound.SetSystemProxy;
             ShieldsLevel = cfg.Shields.Level;
             BlockQuicForAds = cfg.Shields.BlockQuicForAds;
             LabsHttpsRewriteEnabled = cfg.Labs.HTTPSRewriteEnabledOrDefault();
@@ -817,7 +889,7 @@ public sealed partial class MainViewModel : ObservableObject
             EditorRawJson = ConfigStore.RawJson;
             if (origin != ConfigChangeOrigin.CodeEditor)
             {
-                CodeEditorSyncRequested?.Invoke(ConfigStore.RawJson, ConfigStore.BuildCodeDiagnostics());
+                CodeEditorSyncRequested?.Invoke(ConfigStore.RawJson, ConfigStore.BuildCodeDiagnostics(), origin);
             }
             GroupsStateChanged?.Invoke();
         });
@@ -832,7 +904,7 @@ public sealed partial class MainViewModel : ObservableObject
             ValidationSummary = res.Valid
                 ? (res.Warnings.Count > 0 ? $"校驗通過（{res.Warnings.Count} 項建議）" : "設定校驗通過")
                 : $"發現 {res.Errors.Count} 項錯誤";
-            CodeEditorSyncRequested?.Invoke(ConfigStore.RawJson, ConfigStore.BuildCodeDiagnostics());
+            CodeEditorSyncRequested?.Invoke(ConfigStore.RawJson, ConfigStore.BuildCodeDiagnostics(), ConfigChangeOrigin.NodeForm);
         });
     }
 
@@ -868,6 +940,10 @@ public sealed partial class MainViewModel : ObservableObject
         UploadTotalDisplay = Formatters.FormatBytes(tr.UploadBytesTotal);
         DownloadTotalDisplay = Formatters.FormatBytes(tr.DownloadBytesTotal);
         ActiveConnections = tr.ActiveConnections;
+        if (IsConnected && tr.UptimeSec >= 0)
+        {
+            UptimeDisplay = Formatters.FormatUptime(tr.UptimeSec);
+        }
 
         TrafficHistory.Add(new TrafficSample(tr.UploadBytesPerSec, tr.DownloadBytesPerSec));
         while (TrafficHistory.Count > 40)

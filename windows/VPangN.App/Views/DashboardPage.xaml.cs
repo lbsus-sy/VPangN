@@ -67,9 +67,6 @@ public sealed partial class DashboardPage : Page
         HeroSubtitle.Text = _vm.StatusSubtitle;
         UptimeLabel.Text = _vm.UptimeDisplay;
 
-        ErrorInfoBar.IsOpen = !string.IsNullOrEmpty(_vm.LastError);
-        ErrorInfoBar.Message = _vm.LastError ?? string.Empty;
-
         Color dotColor = _vm.SemanticState switch
         {
             VPangNConstants.SemanticWarpProtected => Color.FromArgb(255, 245, 158, 11),
@@ -108,8 +105,10 @@ public sealed partial class DashboardPage : Page
         {
             WinTunServicePill.Background = new SolidColorBrush(Color.FromArgb(40, 245, 158, 11));
             WinTunServicePillText.Foreground = new SolidColorBrush(Color.FromArgb(255, 245, 158, 11));
-            WinTunServicePillText.Text = "需背景服務";
-            WinTunSubtitleText.Text = "前往「設定」一鍵安裝背景服務後即可開啟全域接管";
+            WinTunServicePillText.Text = _vm.SetSystemProxyEnabled ? "系統代理中" : "需背景服務";
+            WinTunSubtitleText.Text = _vm.SetSystemProxyEnabled
+                ? "已啟用自動系統代理；前往「設定」安裝服務可升級 WinTUN 全域"
+                : "前往「設定」一鍵安裝背景服務後即可開啟 WinTUN 全域接管";
         }
 
         ShieldsCard.UpdateDisplay(_vm.ShieldsLevel, _vm.TodayBlockedCount, _vm.TodaySavedTrafficDisplay, _vm.LastBlockedDomain);

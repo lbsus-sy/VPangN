@@ -15,6 +15,7 @@ namespace VPangN.App.Views;
 public sealed partial class MainWindow : Window
 {
     private bool _exiting;
+    private string _lastTraySemanticState = string.Empty;
 
     public IRelayCommand ShowWindowCommand { get; }
 
@@ -121,6 +122,9 @@ public sealed partial class MainWindow : Window
         TrayIcon.ToolTipText = $"VPangN（唯鵬鵬）· {vm.StatusTitle}";
         ConfigureTrayIcon(vm.SemanticState);
 
+        GlobalErrorBar.IsOpen = !string.IsNullOrEmpty(vm.LastError);
+        GlobalErrorBar.Message = vm.LastError ?? string.Empty;
+
         if (vm.IsCoreReady)
         {
             DismissSplash();
@@ -129,6 +133,15 @@ public sealed partial class MainWindow : Window
 
     private void ConfigureTrayIcon(string semanticState)
     {
+        if (!string.Equals(_lastTraySemanticState, semanticState, StringComparison.Ordinal))
+        {
+            _lastTraySemanticState = semanticState;
+        }
+        else
+        {
+            return;
+        }
+
         try
         {
             var iconName = semanticState switch
@@ -154,7 +167,7 @@ public sealed partial class MainWindow : Window
         TrayNodesSubMenu.Items.Clear();
         foreach (var target in App.ViewModel.QuickSwitchTargets.Take(8))
         {
-            var mi = new MenuFlyoutItem { Text = target };
+            var mi = new MenuFlyoutItem { Text = VPangN.CoreClient.Services.Formatters.FormatOutboundLabel(target) };
             mi.Click += async (_, _) => await App.ViewModel.SelectGroupOutboundAsync(VPangNConstants.TagProxySelect, target);
             TrayNodesSubMenu.Items.Add(mi);
         }
@@ -195,6 +208,11 @@ public sealed partial class MainWindow : Window
     {
         _exiting = true;
         Close();
+    }
+
+    private void OnGlobalErrorClosed(InfoBar sender, object args)
+    {
+        App.ViewModel.DismissError();
     }
 
     private void OnWindowClosed(object sender, WindowEventArgs args)

@@ -25,7 +25,7 @@ import (
 const (
 	ProductName    = "VPangN"
 	ProductSlogan  = "唯鵬鵬"
-	CoreAPIVersion = "0.4.0-phase4"
+	CoreAPIVersion = "1.0.1"
 )
 
 // ServerOptions configures VPangN's local HTTP REST + WebSocket control server.
@@ -250,6 +250,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/v1/system/status", s.withAuth(s.handleSystemStatus))
 	mux.HandleFunc("PUT /api/v1/system/tun", s.withAuth(s.handleSetTun))
+	mux.HandleFunc("PUT /api/v1/system/proxy", s.withAuth(s.handleSetSystemProxy))
 	mux.HandleFunc("POST /api/v1/system/reset-network", s.withAuth(s.handleResetNetwork))
 
 	mux.HandleFunc("GET /api/v1/ws/events", s.withAuth(s.handleWSEvents))
@@ -393,6 +394,11 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		} else if cfg.Warp.AutoRegister {
 			if acc, _, regErr := warp.EnsureAccount(r.Context(), s.warpStore, s.warpReg); regErr == nil {
 				warpAcc = acc
+				s.mu.Lock()
+				s.cfg.Warp.AccountRef = acc.AccountID
+				s.cfg.Touch()
+				_ = saveConfigFile(s.configPath, s.cfg)
+				s.mu.Unlock()
 			} else if len(cfg.Nodes) == 0 {
 				writeError(w, http.StatusBadGateway, fmt.Sprintf("auto-register WARP failed: %v", regErr))
 				return
@@ -563,7 +569,18 @@ func (s *Server) handleImportURI(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Nodes = append(s.cfg.Nodes, nodes...)
 		s.cfg.Touch()
 		_ = saveConfigFile(s.configPath, s.cfg)
+		cfgCopy, _ := s.cfg.Clone()
 		s.mu.Unlock()
+
+		// Hot-reload if running so newly imported nodes are immediately hot-switchable
+		if s.engine.Status().Running && cfgCopy != nil {
+			var warpAcc *warp.Account
+			if cfgCopy.Warp.Enabled {
+				warpAcc, _ = s.warpStore.Load()
+			}
+			_ = s.engine.Reload(r.Context(), cfgCopy, s.startOptions(warpAcc))
+			s.broadcast(WSEvent{Type: "status", Data: s.engine.Status()})
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"count":    len(nodes),
@@ -593,7 +610,17 @@ func (s *Server) handleImportSubscription(w http.ResponseWriter, r *http.Request
 		s.cfg.Nodes = append(s.cfg.Nodes, res.Nodes...)
 		s.cfg.Touch()
 		_ = saveConfigFile(s.configPath, s.cfg)
+		cfgCopy, _ := s.cfg.Clone()
 		s.mu.Unlock()
+
+		if s.engine.Status().Running && cfgCopy != nil {
+			var warpAcc *warp.Account
+			if cfgCopy.Warp.Enabled {
+				warpAcc, _ = s.warpStore.Load()
+			}
+			_ = s.engine.Reload(r.Context(), cfgCopy, s.startOptions(warpAcc))
+			s.broadcast(WSEvent{Type: "status", Data: s.engine.Status()})
+		}
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -726,7 +753,17 @@ func (s *Server) handleWarpScan(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Warp.Endpoint.LastLatencyMs = best.LatencyMs
 		s.cfg.Touch()
 		_ = saveConfigFile(s.configPath, s.cfg)
+		cfgCopy, _ := s.cfg.Clone()
 		s.mu.Unlock()
+
+		if s.engine.Status().Running && cfgCopy != nil {
+			var warpAcc *warp.Account
+			if cfgCopy.Warp.Enabled {
+				warpAcc, _ = s.warpStore.Load()
+			}
+			_ = s.engine.Reload(r.Context(), cfgCopy, s.startOptions(warpAcc))
+			s.broadcast(WSEvent{Type: "status", Data: s.engine.Status()})
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -819,11 +856,47 @@ func (s *Server) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
 		"wintun_embedded":  true,
 		"tun_available":    elevated,
 		"tun_enabled":      cfgCopy.Engine.TUN.Enabled,
+		"set_system_proxy": cfgCopy.Engine.MixedInbound.SetSystemProxy,
 		"strict_route":     cfgCopy.Engine.TUN.StrictRoute,
 		"prevent_dns_leak": cfgCopy.DNS.PreventLeak,
 		"ipc_pipe":         pipeName,
 		"dns_leak_audit":   audit,
 		"network_watchdog": wdStatus,
+	})
+}
+
+func (s *Server) handleSetSystemProxy(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SetSystemProxy bool `json:"set_system_proxy"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	s.mu.Lock()
+	s.cfg.Engine.MixedInbound.SetSystemProxy = req.SetSystemProxy
+	s.cfg.Touch()
+	_ = saveConfigFile(s.configPath, s.cfg)
+	cfgCopy, _ := s.cfg.Clone()
+	s.mu.Unlock()
+
+	if s.engine.Status().Running {
+		var warpAcc *warp.Account
+		if cfgCopy.Warp.Enabled {
+			warpAcc, _ = s.warpStore.Load()
+		}
+		if err := s.engine.Reload(r.Context(), cfgCopy, s.startOptions(warpAcc)); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+
+	st := s.engine.Status()
+	s.broadcast(WSEvent{Type: "status", Data: st})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"set_system_proxy": cfgCopy.Engine.MixedInbound.SetSystemProxy,
+		"status":           st,
 	})
 }
 

@@ -38,4 +38,17 @@ public static class Formatters
             _ => "未連線 · 點擊一鍵秒連"
         };
     }
+
+    public static string FormatOutboundLabel(string tag)
+    {
+        return tag switch
+        {
+            Models.VPangNConstants.TagWarpBuiltin => "內建 WARP",
+            Models.VPangNConstants.TagWarpChain => "節點 + WARP 落地",
+            Models.VPangNConstants.TagAutoUrlTest => "自動測速 (容災)",
+            Models.VPangNConstants.TagDirect => "本地直連",
+            Models.VPangNConstants.TagReject => "攔截阻斷",
+            _ => tag
+        };
+    }
 }

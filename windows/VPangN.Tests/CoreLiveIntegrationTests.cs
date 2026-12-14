@@ -90,6 +90,7 @@ public sealed class CoreLiveIntegrationTests
                 cfg.Warp.Enabled = false;
                 cfg.Meta.ActiveMode = VPangNConstants.ModeCustom;
                 cfg.Engine.MixedInbound.Port = freeMixedPort;
+                cfg.Engine.MixedInbound.SetSystemProxy = false;
                 cfg.Engine.ClashApi.ExternalController = "";
                 cfg.Routing.AutoDetectInterface = false;
                 cfg.Dns.Servers = [new DnsServerConfig { Tag = "dns-local", Type = "local" }];

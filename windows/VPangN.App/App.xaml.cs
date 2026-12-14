@@ -82,6 +82,14 @@ public partial class App : Application
 
     public static void ShutdownCore()
     {
-        try { _coordinator?.DisconnectAsync().GetAwaiter().GetResult(); } catch { }
+        try
+        {
+            var coord = _coordinator;
+            if (coord is not null)
+            {
+                Task.Run(() => coord.DisconnectAsync()).Wait(TimeSpan.FromSeconds(4));
+            }
+        }
+        catch { }
     }
 }

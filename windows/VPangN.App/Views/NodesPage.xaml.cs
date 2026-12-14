@@ -156,7 +156,10 @@ public sealed partial class NodesPage : Page
         actions.Children.Add(editBtn);
 
         var delBtn = new Button { Content = "刪除", CornerRadius = new CornerRadius(8) };
-        delBtn.Click += (_, _) => _vm?.DeleteNodeAt(origIdx);
+        delBtn.Click += async (_, _) =>
+        {
+            if (_vm is not null) await _vm.DeleteNodeAtAsync(origIdx);
+        };
         actions.Children.Add(delBtn);
 
         Grid.SetColumn(actions, 2);

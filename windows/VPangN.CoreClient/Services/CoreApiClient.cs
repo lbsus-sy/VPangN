@@ -167,6 +167,13 @@ public sealed class CoreApiClient : IDisposable
             new { enabled, strict_route = strictRoute, prevent_dns_leak = preventDnsLeak },
             ct);
 
+    public Task<SetSystemProxyResponse> SetSystemProxyAsync(bool enabled, CancellationToken ct = default)
+        => SendAsync<SetSystemProxyResponse>(
+            HttpMethod.Put,
+            "api/v1/system/proxy",
+            new { set_system_proxy = enabled },
+            ct);
+
     public Task<NetworkRecoveryEventDto> ResetNetworkAsync(CancellationToken ct = default)
         => SendAsync<NetworkRecoveryEventDto>(HttpMethod.Post, "api/v1/system/reset-network", null, ct);
 

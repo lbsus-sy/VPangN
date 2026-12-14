@@ -276,11 +276,20 @@ func (e *SingBoxEngine) Status() EngineStatus {
 func (e *SingBoxEngine) TrafficSnapshot() TrafficStats {
 	e.mu.RLock()
 	tr := e.tracker
+	running := e.running
+	startedAt := e.startedAt
 	e.mu.RUnlock()
+
+	var snap TrafficStats
 	if tr == nil {
-		return TrafficStats{Timestamp: time.Now().UTC().Format(time.RFC3339)}
+		snap = TrafficStats{Timestamp: time.Now().UTC().Format(time.RFC3339)}
+	} else {
+		snap = tr.Snapshot()
 	}
-	return tr.Snapshot()
+	if running && !startedAt.IsZero() {
+		snap.UptimeSec = int64(time.Since(startedAt).Seconds())
+	}
+	return snap
 }
 
 // PingNodes concurrently measures TCP reachability latency to the selected nodes.

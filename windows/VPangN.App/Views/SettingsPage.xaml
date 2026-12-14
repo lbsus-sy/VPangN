@@ -70,6 +70,20 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="自動設定 Windows 系統代理（免管理員權限代理瀏覽器）" FontSize="14" FontWeight="SemiBold" />
+                                    <TextBlock Text="未開啟 WinTUN 時自動將系統 HTTP/SOCKS 代理指向本地 127.0.0.1:20808，斷線時自動還原" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="SystemProxySwitch" Grid.Column="1" VerticalAlignment="Center" OnContent="已開啟" OffContent="已關閉" Toggled="OnSystemProxyToggled" />
+                            </Grid>
+
+                            <Border Height="1" Background="{ThemeResource VpCardBorder}" />
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
                                     <TextBlock Text="啟用 WinTUN 全域通道（接管系統全部應用程式流量）" FontSize="14" FontWeight="SemiBold" />
                                     <TextBlock Text="透過背景系統服務自動建立 vpangn-tun 介面；支援毫秒級不斷流熱切換節點" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
                                 </StackPanel>

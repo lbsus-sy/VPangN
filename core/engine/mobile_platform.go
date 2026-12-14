@@ -263,12 +263,19 @@ func (m *androidDefaultInterfaceMonitor) updateDefaultInterface(name string, ind
 
 	m.mu.Lock()
 	var iface *control.Interface
-	if index >= 0 && nm != nil {
-		if found, err := nm.InterfaceFinder().ByIndex(index); err == nil {
-			iface = found
+	if nm != nil {
+		if index > 0 {
+			if found, err := nm.InterfaceFinder().ByIndex(index); err == nil {
+				iface = found
+			}
+		}
+		if iface == nil && name != "" {
+			if found, err := nm.InterfaceFinder().ByName(name); err == nil {
+				iface = found
+			}
 		}
 	}
-	if iface == nil && name != "" && index >= 0 {
+	if iface == nil && name != "" {
 		iface = &control.Interface{Index: index, Name: name}
 	}
 	m.defaultIface = iface

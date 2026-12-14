@@ -101,6 +101,20 @@ public sealed class CoreProcessManager : IDisposable
         {
             if (!_process.HasExited)
             {
+                // Best-effort graceful disconnect so sing-box restores system proxy before process exit
+                if (!string.IsNullOrEmpty(BaseUrl))
+                {
+                    try
+                    {
+                        using var client = new CoreApiClient(BaseUrl, AuthToken);
+                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                        client.DisconnectAsync(cts.Token).GetAwaiter().GetResult();
+                    }
+                    catch
+                    {
+                        // Ignore if already disconnected or unreachable
+                    }
+                }
                 _process.Kill(entireProcessTree: true);
                 _process.WaitForExit(3000);
             }

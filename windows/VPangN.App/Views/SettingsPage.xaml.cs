@@ -75,6 +75,7 @@ public sealed partial class SettingsPage : Page
             : new SolidColorBrush(Color.FromArgb(255, 245, 158, 11));
         DnsAuditDetailLabel.Text = _vm.DnsLeakAuditSummary;
 
+        SystemProxySwitch.IsOn = _vm.SetSystemProxyEnabled;
         SettingsWinTunSwitch.IsOn = _vm.IsTunEnabled;
         StrictDnsSwitch.IsOn = _vm.StrictRouteEnabled && _vm.PreventDnsLeakEnabled;
         LabsRewriteSwitch.IsOn = _vm.LabsHttpsRewriteEnabled;
@@ -103,7 +104,7 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void OnLabsRewriteToggled(object sender, RoutedEventArgs e)
+    private async void OnLabsRewriteToggled(object sender, RoutedEventArgs e)
     {
         if (_initializing || _vm is null) return;
         bool on = LabsRewriteSwitch.IsOn;
@@ -111,6 +112,13 @@ public sealed partial class SettingsPage : Page
         {
             cfg.Labs.HttpsRewrite.Enabled = on;
         }, ConfigChangeOrigin.QuickAction);
+        await _vm.SaveAndApplyConfigAsync();
+    }
+
+    private async void OnSystemProxyToggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing || _vm is null) return;
+        await _vm.SetSystemProxyAsync(SystemProxySwitch.IsOn);
     }
 
     private async void OnWinTunToggled(object sender, RoutedEventArgs e)

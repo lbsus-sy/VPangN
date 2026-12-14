@@ -95,6 +95,22 @@ public sealed class CoreConnectionCoordinator : IAsyncDisposable
 
     public async Task DisconnectAsync()
     {
+        // When exiting a local user-mode core session (not the persistent elevated Windows Service),
+        // gracefully disconnect sing-box first so Windows System Proxy settings are cleanly restored
+        // before terminating the child process.
+        if (TransportMode == CoreTransportMode.LocalUserProcess && ApiClient is not null)
+        {
+            try
+            {
+                using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                await ApiClient.DisconnectAsync(stopCts.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best-effort graceful disconnect
+            }
+        }
+
         if (WebSocketClient is not null)
         {
             await WebSocketClient.DisposeAsync().ConfigureAwait(false);

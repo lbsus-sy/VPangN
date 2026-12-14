@@ -454,6 +454,7 @@ data class TrafficStats(
     @SerialName("upload_bytes_per_sec") val uploadBytesPerSec: Long = 0,
     @SerialName("download_bytes_per_sec") val downloadBytesPerSec: Long = 0,
     @SerialName("active_connections") val activeConnections: Long = 0,
+    @SerialName("uptime_sec") val uptimeSec: Long = 0,
     val timestamp: String = ""
 )
 

@@ -215,6 +215,8 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 			return option.Options{}, fmt.Errorf("invalid mixed inbound listen address %q: %w", listenAddr, err)
 		}
 		addrOpt := badoption.Addr(parsedAddr)
+		// Disable OS system HTTP proxy automatically when WinTUN global tunnel is active to avoid double proxying
+		setSysProxy := cfg.Engine.MixedInbound.SetSystemProxy && !cfg.Engine.TUN.Enabled
 		sb.Inbounds = append(sb.Inbounds, option.Inbound{
 			Type: C.TypeMixed,
 			Tag:  "mixed-in",
@@ -223,7 +225,7 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 					Listen:     &addrOpt,
 					ListenPort: uint16(cfg.Engine.MixedInbound.Port),
 				},
-				SetSystemProxy: cfg.Engine.MixedInbound.SetSystemProxy,
+				SetSystemProxy: setSysProxy,
 			},
 		})
 	}
@@ -460,7 +462,7 @@ func compileWarpEndpoint(tag string, w *schema.WarpConfig, acc *warp.Account, de
 			},
 		},
 	}
-	if detourTag != "" {
+	if detourTag != "" && detourTag != schema.TagDirect {
 		wgOpts.DialerOptions.Detour = detourTag
 	}
 
@@ -501,7 +503,7 @@ func compileWireGuardNodeEndpoint(n *schema.NodeConfig) (option.Endpoint, error)
 			},
 		},
 	}
-	if n.Detour != "" {
+	if n.Detour != "" && n.Detour != schema.TagDirect {
 		wgOpts.DialerOptions.Detour = n.Detour
 	}
 	return option.Endpoint{
@@ -512,7 +514,11 @@ func compileWireGuardNodeEndpoint(n *schema.NodeConfig) (option.Endpoint, error)
 }
 
 func compileNodeOutbound(n *schema.NodeConfig) (option.Outbound, error) {
-	dialer := option.DialerOptions{Detour: n.Detour}
+	detour := n.Detour
+	if detour == schema.TagDirect {
+		detour = ""
+	}
+	dialer := option.DialerOptions{Detour: detour}
 	srv := option.ServerOptions{Server: n.Server, ServerPort: uint16(n.Port)}
 	tlsOpts := compileOutboundTLS(&n.TLS)
 	transportOpts := compileV2RayTransport(&n.Transport)
@@ -751,7 +757,8 @@ func compileDNSOptions(d *schema.DNSConfig, availableTags map[string]bool, shiel
 
 	for _, s := range d.Servers {
 		detour := s.Detour
-		if detour != "" && !availableTags[detour] {
+		// sing-box v1.12+ forbids detouring to an empty "direct" outbound; empty detour already dials directly.
+		if detour == schema.TagDirect || (detour != "" && !availableTags[detour]) {
 			detour = ""
 		}
 		dialer := option.DialerOptions{Detour: detour}
@@ -778,6 +785,17 @@ func compileDNSOptions(d *schema.DNSConfig, availableTags map[string]bool, shiel
 		case C.DNSTypeTLS:
 			servers = append(servers, option.DNSServerOptions{
 				Type: C.DNSTypeTLS,
+				Tag:  s.Tag,
+				Options: &option.RemoteTLSDNSServerOptions{
+					RemoteDNSServerOptions: option.RemoteDNSServerOptions{
+						RawLocalDNSServerOptions: option.RawLocalDNSServerOptions{DialerOptions: dialer},
+						DNSServerAddressOptions:  addr,
+					},
+				},
+			})
+		case C.DNSTypeQUIC:
+			servers = append(servers, option.DNSServerOptions{
+				Type: C.DNSTypeQUIC,
 				Tag:  s.Tag,
 				Options: &option.RemoteTLSDNSServerOptions{
 					RemoteDNSServerOptions: option.RemoteDNSServerOptions{

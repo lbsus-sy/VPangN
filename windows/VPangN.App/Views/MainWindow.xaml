@@ -103,7 +103,22 @@
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
 
-            <Frame x:Name="ContentFrame" />
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <InfoBar
+                    x:Name="GlobalErrorBar"
+                    Grid.Row="0"
+                    Margin="28,12,28,0"
+                    IsOpen="False"
+                    IsClosable="True"
+                    Severity="Error"
+                    Title="操作提示"
+                    CloseButtonClick="OnGlobalErrorClosed" />
+                <Frame x:Name="ContentFrame" Grid.Row="1" />
+            </Grid>
         </NavigationView>
 
         <!-- Brand Splash Overlay: VPangN · 唯鵬鵬 -->

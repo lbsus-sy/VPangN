@@ -65,17 +65,17 @@ public sealed partial class SmoothTrafficChart : UserControl
     {
         if (_samples.Count < 2 || _width <= 10 || _height <= 10) return;
 
-        double maxVal = 65536; // 64 KB/s baseline scale
+        double actualPeak = 0;
         foreach (var s in _samples)
         {
-            if (s.DownloadBytesPerSec > maxVal) maxVal = s.DownloadBytesPerSec;
-            if (s.UploadBytesPerSec > maxVal) maxVal = s.UploadBytesPerSec;
+            if (s.DownloadBytesPerSec > actualPeak) actualPeak = s.DownloadBytesPerSec;
+            if (s.UploadBytesPerSec > actualPeak) actualPeak = s.UploadBytesPerSec;
         }
-        maxVal *= 1.15;
-        PeakLabel.Text = $"峰值 {Formatters.FormatSpeed((long)maxVal)}";
+        double scaleMax = Math.Max(65536, actualPeak * 1.15);
+        PeakLabel.Text = $"峰值 {Formatters.FormatSpeed((long)actualPeak)}";
 
-        var downPts = BuildPoints(_samples, s => s.DownloadBytesPerSec, maxVal);
-        var upPts = BuildPoints(_samples, s => s.UploadBytesPerSec, maxVal);
+        var downPts = BuildPoints(_samples, s => s.DownloadBytesPerSec, scaleMax);
+        var upPts = BuildPoints(_samples, s => s.UploadBytesPerSec, scaleMax);
 
         DownloadLinePath.Data = BuildSmoothPath(downPts, closedArea: false);
         DownloadAreaPath.Data = BuildSmoothPath(downPts, closedArea: true);

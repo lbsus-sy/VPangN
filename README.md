@@ -65,10 +65,10 @@ VPangN/
 
 ## 快速使用指南（下載即用）
 
-前往本倉庫右側 **Releases** 下載最新發行壓縮包 **`VPangN-v1.0.0.zip`**，解壓縮即可直接使用（免安裝任何額外執行環境）：
+前往本倉庫右側 **Releases** 下載最新發行壓縮包 **`VPangN-v1.0.1.zip`**，解壓縮即可直接使用（免安裝任何額外執行環境）：
 
 ### Windows 10 / 11（x64）
-1. 解壓縮 `VPangN-v1.0.0.zip`，進入 `Windows-x64\` 目錄並雙擊 **`VPangN.App.exe`**。
+1. 解壓縮 `VPangN-v1.0.1.zip`，進入 `Windows-x64\` 目錄並雙擊 **`VPangN.App.exe`**。
 2. **新手一鍵秒連**：直接點擊首頁中央按鈕，即可透過內建 Cloudflare WARP 建立加密通道（使用者模式本地 Mixed HTTP/SOCKS5 代理位於 `127.0.0.1:20808`）。
 3. **開啟 WinTUN 全域通道（推薦）**：
    - 進入左側 **「設定與關於」** → 點擊 **「安裝並啟動背景服務 (UAC)」**。
@@ -77,7 +77,7 @@ VPangN/
 5. **去廣告護盾與分流編輯**：於 **「VPangN Shields」** 切換三段去廣告強度；於 **「三層視覺編輯器」** 編輯節點、貼上 Quantumult X 規則轉 `.srs`、即時測試網址分流命中或直接編輯 JSON 原始碼。
 
 ### Android 8.0+（arm64-v8a / x86_64）
-1. 從壓縮包 `Android\` 目錄取得 **`VPangN-v1.0.0-android.apk`** 並安裝至手機（或透過 `adb install VPangN-v1.0.0-android.apk`）。
+1. 從壓縮包 `Android\` 目錄取得 **`VPangN-v1.0.1-android.apk`** 並安裝至手機（或透過 `adb install VPangN-v1.0.1-android.apk`）。
 2. 開啟 **VPangN（唯鵬鵬）**，點擊中央呼吸光環並同意 Android VPN 權限，即可一鍵開啟內建 WARP 與 Shields 系統級去廣告。
 3. **進階功能**：
    - **分應用代理**：於底部 **「分應用」** 切換「全部應用 / 黑名單繞過 / 白名單代理」（系統自動排除 VPangN 本身以杜絕迴圈）。
@@ -136,8 +136,8 @@ cd android
 
 ### 5. 一鍵打包完整 Release ZIP（Windows 綠色版 + Android APK）
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\build_release.ps1 -Version v1.0.0
-# 產出：dist\VPangN-v1.0.0.zip
+powershell -ExecutionPolicy Bypass -File .\scripts\build_release.ps1 -Version v1.0.1
+# 產出：dist\VPangN-v1.0.1.zip
 ```
 
 ---

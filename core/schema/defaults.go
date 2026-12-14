@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"runtime"
 	"time"
 
 	"github.com/google/uuid"
@@ -35,7 +36,7 @@ func NewDefaultConfig() *VPangNConfig {
 				Enabled:        true,
 				Listen:         "127.0.0.1",
 				Port:           20808,
-				SetSystemProxy: false,
+				SetSystemProxy: runtime.GOOS == "windows",
 			},
 			TUN: TUNConfig{
 				Enabled:       false,
@@ -49,7 +50,7 @@ func NewDefaultConfig() *VPangNConfig {
 				Sniff:         true,
 			},
 			ClashAPI: ClashAPIConfig{
-				ExternalController: "127.0.0.1:29090",
+				ExternalController: "",
 			},
 			ControlAPI: ControlAPIConfig{
 				Listen:  "127.0.0.1:29091",
@@ -311,7 +312,6 @@ func NewDefaultConfig() *VPangNConfig {
 					Type:       "udp",
 					Server:     "1.1.1.1",
 					ServerPort: 53,
-					Detour:     TagDirect,
 				},
 			},
 			FakeIP: FakeIPConfig{

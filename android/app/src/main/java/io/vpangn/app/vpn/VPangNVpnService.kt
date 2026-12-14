@@ -151,14 +151,22 @@ class VPangNVpnService : VpnService() {
             .build()
 
         val cb = object : ConnectivityManager.NetworkCallback() {
+            private var lastInterfaceName: String? = null
+
             override fun onAvailable(network: Network) {
                 val lp = cm.getLinkProperties(network)
                 val ifaceName = lp?.interfaceName ?: ""
                 if (ifaceName.isNotBlank()) {
                     VPangNApplication.instance.coreOrNull()?.updateDefaultInterface(ifaceName, 0)
                 }
-                serviceScope.launch {
-                    runCatching { VPangNApplication.instance.coreOrNull()?.resetNetwork() }
+                val previous = lastInterfaceName
+                lastInterfaceName = ifaceName
+                // Only reset active sockets when switching between real physical networks (e.g. Wi-Fi <-> 5G),
+                // avoiding an unnecessary reset during initial VPN startup.
+                if (previous != null && previous != ifaceName) {
+                    serviceScope.launch {
+                        runCatching { VPangNApplication.instance.coreOrNull()?.resetNetwork() }
+                    }
                 }
             }
         }
