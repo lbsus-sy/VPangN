@@ -1,0 +1,61 @@
+<Page
+    x:Class="VPangN.App.Views.LogsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid Padding="28,20,28,24" RowSpacing="16" MaxWidth="1180">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Grid Grid.Row="0">
+            <StackPanel>
+                <TextBlock Text="連線診斷與即時日誌" FontSize="24" FontWeight="Bold" />
+                <TextBlock Text="檢視 sing-box 核心運行日誌、即時活躍連線與真實出口 IP / WARP 狀態" Style="{StaticResource VpCaptionMutedStyle}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button Content="檢測出口 IP / WARP" Style="{StaticResource AccentButtonStyle}" CornerRadius="10" Click="OnCheckIpClick" />
+                <Button Content="重新整理" CornerRadius="10" Click="OnRefreshClick" />
+                <Button Content="複製日誌" CornerRadius="10" Click="OnCopyLogsClick" />
+                <Button Content="清空日誌" CornerRadius="10" Click="OnClearLogsClick" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Live Exit IP Summary -->
+        <Border Grid.Row="1" Style="{StaticResource VpGlassCardStyle}" Padding="16,12">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <FontIcon Glyph="&#xE774;" FontSize="16" Foreground="#10B981" />
+                <TextBlock x:Name="DiagExitIpText" Text="點擊上方「檢測出口 IP / WARP」確認目前真實出口與 WARP 狀態" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <!-- Tab Switcher & Filter -->
+        <Grid Grid.Row="2" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="BtnTabLogs" Content="即時核心日誌" CornerRadius="10" Click="OnTabLogsClick" />
+                <Button x:Name="BtnTabConns" Content="活動連線列表" CornerRadius="10" Click="OnTabConnsClick" />
+            </StackPanel>
+            <TextBox x:Name="FilterBox" Grid.Column="1" PlaceholderText="篩選關鍵字（例如 warp / dns / error / openai.com）…" CornerRadius="10" TextChanged="OnFilterChanged" />
+        </Grid>
+
+        <!-- Content Area -->
+        <Border Grid.Row="3" Style="{StaticResource VpGlassCardStyle}" Padding="14">
+            <Grid>
+                <ScrollViewer x:Name="LogsScroll" VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="LogsPanel" Spacing="4" />
+                </ScrollViewer>
+                <ScrollViewer x:Name="ConnsScroll" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                    <StackPanel x:Name="ConnsPanel" Spacing="8" />
+                </ScrollViewer>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>

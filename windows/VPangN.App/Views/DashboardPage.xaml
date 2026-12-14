@@ -71,6 +71,18 @@
                                     <Button x:Name="BtnModeChain" Grid.Column="2" Content="鏈式落地" FontSize="12" Padding="6,6" HorizontalAlignment="Stretch" CornerRadius="8" Click="OnModeChainClick" />
                                 </Grid>
 
+                                <TextBlock Text="路由模式（v2rayN / Hiddify 風格）" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource VpMutedText}" Margin="0,4,0,0" />
+                                <Grid ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="BtnRouteRule" Grid.Column="0" Content="規則分流" FontSize="12" Padding="6,6" HorizontalAlignment="Stretch" CornerRadius="8" Click="OnRouteRuleClick" />
+                                    <Button x:Name="BtnRouteGlobal" Grid.Column="1" Content="全域代理" FontSize="12" Padding="6,6" HorizontalAlignment="Stretch" CornerRadius="8" Click="OnRouteGlobalClick" />
+                                    <Button x:Name="BtnRouteDirect" Grid.Column="2" Content="直連模式" FontSize="12" Padding="6,6" HorizontalAlignment="Stretch" CornerRadius="8" Click="OnRouteDirectClick" />
+                                </Grid>
+
                                 <Grid Margin="0,4,0,0" ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -142,6 +154,25 @@
                     <controls:ShieldsPulseCard x:Name="ShieldsCard" TierSelected="OnShieldsTierSelected" />
                 </StackPanel>
             </Grid>
+
+            <!-- Live Exit IP & WARP Verification Bar -->
+            <Border Style="{StaticResource VpGlassCardStyle}" Padding="16,12">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Width="34" Height="34" CornerRadius="10" Background="#2410B981" VerticalAlignment="Center">
+                        <FontIcon Glyph="&#xE774;" FontSize="16" Foreground="#10B981" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Text="真實出口 IP 與 WARP 連通驗證" FontSize="13" FontWeight="SemiBold" />
+                        <TextBlock x:Name="ExitIpSummaryText" Text="點擊右側按鈕驗證真實出口 IP 與 WARP 狀態" Style="{StaticResource VpCaptionMutedStyle}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="檢測出口 / WARP" CornerRadius="10" VerticalAlignment="Center" Click="OnCheckExitIpClick" />
+                </Grid>
+            </Border>
 
             <!-- Bottom: Millisecond Zero-Restart Hot-Switch Strip -->
             <Border Style="{StaticResource VpGlassCardStyle}">

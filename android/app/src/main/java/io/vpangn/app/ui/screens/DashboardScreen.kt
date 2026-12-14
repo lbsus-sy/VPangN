@@ -61,10 +61,20 @@ fun DashboardScreen(
 
     val quickTargets = buildList {
         add(VPangNConstants.TAG_WARP_BUILTIN)
+        cfg.subscriptions.filter { it.nodeCount > 0 }.forEach { add(it.resolvedAutoGroupTag) }
+        if (cfg.nodes.size > 1) add(VPangNConstants.TAG_AUTO_URLTEST)
         if (cfg.warp.chainDetour.enabled) add(VPangNConstants.TAG_WARP_CHAIN)
         cfg.nodes.filter { it.enabled }.forEach { add(it.tag) }
         add(VPangNConstants.TAG_DIRECT)
     }.distinct()
+
+    val selectedFriendly = Formatters.formatOutboundLabel(uiState.engine.selectedOutbound, cfg.subscriptions)
+    val activeOutboundDisplay = if (
+        uiState.engine.resolvedOutbound.isNotBlank() &&
+        uiState.engine.resolvedOutbound != uiState.engine.selectedOutbound
+    ) {
+        "$selectedFriendly → ${Formatters.formatOutboundLabel(uiState.engine.resolvedOutbound, cfg.subscriptions)}"
+    } else selectedFriendly
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -133,7 +143,7 @@ fun DashboardScreen(
                                 Text(
                                     text = when (uiState.engine.semanticState) {
                                         VPangNConstants.SEMANTIC_WARP_PROTECTED -> "暖金保護 · Cloudflare WARP"
-                                        VPangNConstants.SEMANTIC_NODE_ACCELERATED -> "電光加速 · ${uiState.engine.selectedOutbound}"
+                                        VPangNConstants.SEMANTIC_NODE_ACCELERATED -> "電光加速 · $activeOutboundDisplay"
                                         else -> "靜謐待機 · 一鍵即連"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
@@ -158,7 +168,7 @@ fun DashboardScreen(
 
                     Text(
                         text = if (uiState.engine.running) {
-                            Formatters.formatSemanticLabel(uiState.engine.semanticState, uiState.engine.selectedOutbound)
+                            Formatters.formatSemanticLabel(uiState.engine.semanticState, activeOutboundDisplay, cfg.subscriptions)
                         } else "未連線",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
@@ -197,6 +207,26 @@ fun DashboardScreen(
                         }
                     }
 
+                    // Routing Mode Segmented Chips (v2rayN / Hiddify Style)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val activeRouteMode = cfg.meta.routingMode.ifBlank { VPangNConstants.ROUTING_MODE_RULE }
+                        listOf(
+                            VPangNConstants.ROUTING_MODE_RULE to "規則分流",
+                            VPangNConstants.ROUTING_MODE_GLOBAL to "全域代理",
+                            VPangNConstants.ROUTING_MODE_DIRECT to "直連模式"
+                        ).forEach { (rm, label) ->
+                            FilterChip(
+                                selected = activeRouteMode == rm,
+                                onClick = { viewModel.setRoutingMode(rm) },
+                                label = { Text(label) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
                     // One-Tap Custom Node + WARP Landing (Chain/Detour)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -229,6 +259,35 @@ fun DashboardScreen(
             }
         }
 
+        // Live Exit IP & WARP Verification Card
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("真實出口 IP 與 WARP 連通驗證", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            uiState.exitIpSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    AssistChip(
+                        onClick = { viewModel.checkExitIP() },
+                        label = { Text("檢測") }
+                    )
+                }
+            }
+        }
+
         // Millisecond Zero-Restart Hot-Switch Strip
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -254,7 +313,7 @@ fun DashboardScreen(
                         FilterChip(
                             selected = selected,
                             onClick = { viewModel.selectOutbound(VPangNConstants.TAG_PROXY_SELECT, target) },
-                            label = { Text(Formatters.formatOutboundLabel(target)) }
+                            label = { Text(Formatters.formatOutboundLabel(target, cfg.subscriptions)) }
                         )
                     }
                 }

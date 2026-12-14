@@ -25,7 +25,7 @@ import (
 const (
 	ProductName    = "VPangN"
 	ProductSlogan  = "唯鵬鵬"
-	CoreAPIVersion = "1.0.1"
+	CoreAPIVersion = "1.1.0"
 )
 
 // ServerOptions configures VPangN's local HTTP REST + WebSocket control server.
@@ -70,6 +70,8 @@ type Server struct {
 	bgDone            chan struct{}
 	unsubShields      func()
 	unsubNetWatch     func()
+	unsubLogs         func()
+	customWarpScanner bool
 }
 
 // NewServer constructs a fully wired VPangN local control API Server.
@@ -108,6 +110,7 @@ func NewServer(opts ServerOptions) (*Server, error) {
 		warpReg = warp.NewRegistrar()
 	}
 	warpScanner := opts.WarpScanner
+	customWarpScanner := warpScanner != nil
 	if warpScanner == nil {
 		warpScanner = warp.NewScanner()
 	}
@@ -142,6 +145,7 @@ func NewServer(opts ServerOptions) (*Server, error) {
 		warpStore:         warpStore,
 		warpReg:           warpReg,
 		warpScanner:       warpScanner,
+		customWarpScanner: customWarpScanner,
 		netWatch: engine.NewNetworkWatchdog(func(reason string) error {
 			return eng.ResetNetwork(reason)
 		}),
@@ -176,6 +180,12 @@ func (s *Server) startTelemetryLoop(ctx context.Context) {
 	s.unsubShields = unsub
 	netCh, unsubNet := s.netWatch.Subscribe()
 	s.unsubNetWatch = unsubNet
+	var logCh <-chan engine.LogEntry
+	if lb := s.engine.LogBuffer(); lb != nil {
+		ch, unsubLog := lb.Subscribe()
+		logCh = ch
+		s.unsubLogs = unsubLog
+	}
 
 	go func() {
 		defer close(s.bgDone)
@@ -204,6 +214,15 @@ func (s *Server) startTelemetryLoop(ctx context.Context) {
 				s.broadcast(WSEvent{
 					Type: "network_recovery",
 					Data: netEv,
+				})
+			case logEv, ok := <-logCh:
+				if !ok {
+					logCh = nil
+					continue
+				}
+				s.broadcast(WSEvent{
+					Type: "log",
+					Data: logEv,
 				})
 			case <-ticker.C:
 				if s.engine.Status().Running {
@@ -236,9 +255,17 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /api/v1/import/uri", s.withAuth(s.handleImportURI))
 	mux.HandleFunc("POST /api/v1/import/subscription", s.withAuth(s.handleImportSubscription))
+	mux.HandleFunc("POST /api/v1/subscriptions/{id}/update", s.withAuth(s.handleUpdateSubscription))
+	mux.HandleFunc("POST /api/v1/subscriptions/update-all", s.withAuth(s.handleUpdateAllSubscriptions))
+	mux.HandleFunc("DELETE /api/v1/subscriptions/{id}", s.withAuth(s.handleDeleteSubscription))
 	mux.HandleFunc("POST /api/v1/rules/convert-qx", s.withAuth(s.handleConvertQX))
 
 	mux.HandleFunc("POST /api/v1/nodes/ping", s.withAuth(s.handlePingNodes))
+	mux.HandleFunc("POST /api/v1/nodes/speedtest", s.withAuth(s.handleSpeedTestNodes))
+	mux.HandleFunc("POST /api/v1/nodes/sort", s.withAuth(s.handleSortNodes))
+	mux.HandleFunc("POST /api/v1/nodes/deduplicate", s.withAuth(s.handleDeduplicateNodes))
+	mux.HandleFunc("POST /api/v1/nodes/prune-dead", s.withAuth(s.handlePruneDeadNodes))
+	mux.HandleFunc("GET /api/v1/nodes/{id}/uri", s.withAuth(s.handleExportNodeURI))
 
 	mux.HandleFunc("POST /api/v1/warp/register", s.withAuth(s.handleWarpRegister))
 	mux.HandleFunc("POST /api/v1/warp/scan", s.withAuth(s.handleWarpScan))
@@ -247,11 +274,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/shields/stats", s.withAuth(s.handleShieldsStats))
 
 	mux.HandleFunc("POST /api/v1/routing/test", s.withAuth(s.handleTestRuleMatch))
+	mux.HandleFunc("PUT /api/v1/routing/mode", s.withAuth(s.handleSetRoutingMode))
 
 	mux.HandleFunc("GET /api/v1/system/status", s.withAuth(s.handleSystemStatus))
+	mux.HandleFunc("GET /api/v1/system/ip-check", s.withAuth(s.handleCheckExitIP))
 	mux.HandleFunc("PUT /api/v1/system/tun", s.withAuth(s.handleSetTun))
 	mux.HandleFunc("PUT /api/v1/system/proxy", s.withAuth(s.handleSetSystemProxy))
 	mux.HandleFunc("POST /api/v1/system/reset-network", s.withAuth(s.handleResetNetwork))
+
+	mux.HandleFunc("GET /api/v1/logs", s.withAuth(s.handleGetLogs))
+	mux.HandleFunc("DELETE /api/v1/logs", s.withAuth(s.handleClearLogs))
+	mux.HandleFunc("GET /api/v1/connections", s.withAuth(s.handleGetConnections))
 
 	mux.HandleFunc("GET /api/v1/ws/events", s.withAuth(s.handleWSEvents))
 
@@ -322,6 +355,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	}
 	if s.unsubNetWatch != nil {
 		s.unsubNetWatch()
+	}
+	if s.unsubLogs != nil {
+		s.unsubLogs()
 	}
 	<-s.bgDone
 	s.hub.CloseAll()
@@ -563,24 +599,18 @@ func (s *Server) handleImportURI(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	nodes, warnings := parser.ParseURIBatch(req.Text)
+	nodes, warnings := parser.ParseAutoContent(req.Text)
 	if req.AddToConfig && len(nodes) > 0 {
 		s.mu.Lock()
-		s.cfg.Nodes = append(s.cfg.Nodes, nodes...)
+		deduped := deduplicateNodeTagsAgainstExisting(s.cfg.Nodes, nodes)
+		s.cfg.Nodes = append(s.cfg.Nodes, deduped...)
 		s.cfg.Touch()
 		_ = saveConfigFile(s.configPath, s.cfg)
 		cfgCopy, _ := s.cfg.Clone()
 		s.mu.Unlock()
+		nodes = deduped
 
-		// Hot-reload if running so newly imported nodes are immediately hot-switchable
-		if s.engine.Status().Running && cfgCopy != nil {
-			var warpAcc *warp.Account
-			if cfgCopy.Warp.Enabled {
-				warpAcc, _ = s.warpStore.Load()
-			}
-			_ = s.engine.Reload(r.Context(), cfgCopy, s.startOptions(warpAcc))
-			s.broadcast(WSEvent{Type: "status", Data: s.engine.Status()})
-		}
+		s.reloadIfRunning(r.Context(), cfgCopy)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"count":    len(nodes),
@@ -595,6 +625,7 @@ func (s *Server) handleImportSubscription(w http.ResponseWriter, r *http.Request
 		Name        string `json:"name"`
 		UserAgent   string `json:"user_agent"`
 		AddToConfig bool   `json:"add_to_config"`
+		AutoSelect  *bool  `json:"auto_select,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.URL) == "" {
 		writeError(w, http.StatusBadRequest, "request requires subscription 'url'")
@@ -605,24 +636,30 @@ func (s *Server) handleImportSubscription(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	var savedSub *schema.SubscriptionConfig
 	if req.AddToConfig && len(res.Nodes) > 0 {
+		autoSel := true
+		if req.AutoSelect != nil {
+			autoSel = *req.AutoSelect
+		}
 		s.mu.Lock()
-		s.cfg.Nodes = append(s.cfg.Nodes, res.Nodes...)
-		s.cfg.Touch()
-		_ = saveConfigFile(s.configPath, s.cfg)
+		sub := s.upsertSubscriptionLocked("", req.Name, req.URL, req.UserAgent, res, autoSel)
+		savedSub = &sub
 		cfgCopy, _ := s.cfg.Clone()
 		s.mu.Unlock()
 
-		if s.engine.Status().Running && cfgCopy != nil {
-			var warpAcc *warp.Account
-			if cfgCopy.Warp.Enabled {
-				warpAcc, _ = s.warpStore.Load()
-			}
-			_ = s.engine.Reload(r.Context(), cfgCopy, s.startOptions(warpAcc))
-			s.broadcast(WSEvent{Type: "status", Data: s.engine.Status()})
+		if lb := s.engine.LogBuffer(); lb != nil {
+			lb.Append("info", "core", fmt.Sprintf("已匯入訂閱「%s」（%d 個節點，自動最快群組 %s）", sub.Name, sub.NodeCount, sub.AutoGroupTag))
 		}
+		s.reloadIfRunning(r.Context(), cfgCopy)
 	}
-	writeJSON(w, http.StatusOK, res)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"subscription": savedSub,
+		"title":        res.Title,
+		"nodes":        res.Nodes,
+		"traffic_info": res.Traffic,
+		"warnings":     res.Warnings,
+	})
 }
 
 func (s *Server) handleConvertQX(w http.ResponseWriter, r *http.Request) {
@@ -679,21 +716,72 @@ func (s *Server) handleConvertQX(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePingNodes(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Tags      []string `json:"tags"`
-		TimeoutMs int      `json:"timeout_ms"`
+		Tags           []string `json:"tags"`
+		SubscriptionID string   `json:"subscription_id"`
+		Mode           string   `json:"mode"` // tcping | real | both
+		TestURL        string   `json:"test_url"`
+		TimeoutMs      int      `json:"timeout_ms"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode == "" {
+		mode = "tcping"
+	}
 	timeout := time.Duration(req.TimeoutMs) * time.Millisecond
 	if timeout <= 0 {
-		timeout = 3 * time.Second
+		if mode == "tcping" {
+			timeout = 3 * time.Second
+		} else {
+			timeout = 5 * time.Second
+		}
 	}
 
 	s.mu.RLock()
 	cfg, _ := s.cfg.Clone()
 	s.mu.RUnlock()
 
-	results := s.engine.PingNodes(r.Context(), cfg, req.Tags, timeout)
-	writeJSON(w, http.StatusOK, map[string]any{"results": results})
+	tags := req.Tags
+	if len(tags) == 0 && strings.TrimSpace(req.SubscriptionID) != "" {
+		for _, n := range cfg.Nodes {
+			if n.SubscriptionID == req.SubscriptionID {
+				tags = append(tags, n.Tag)
+			}
+		}
+	}
+
+	results := s.engine.TestNodes(r.Context(), cfg, tags, mode, req.TestURL, timeout)
+
+	// Persist measured TCPing / Real Delay back to VPangNConfig so sort/prune/UI stay synced
+	byTag := make(map[string]engine.NodePingResult, len(results))
+	for _, res := range results {
+		byTag[res.Tag] = res
+	}
+	s.mu.Lock()
+	for i := range s.cfg.Nodes {
+		if res, ok := byTag[s.cfg.Nodes[i].Tag]; ok {
+			if mode == "tcping" || mode == "both" {
+				if res.TCPingMs > 0 {
+					s.cfg.Nodes[i].LastLatencyMs = res.TCPingMs
+				} else if mode == "tcping" && res.Reachable {
+					s.cfg.Nodes[i].LastLatencyMs = res.LatencyMs
+				} else {
+					s.cfg.Nodes[i].LastLatencyMs = -1
+				}
+			}
+			if mode == "real" || mode == "both" {
+				if res.RealDelayMs > 0 {
+					s.cfg.Nodes[i].LastRealDelayMs = res.RealDelayMs
+				} else {
+					s.cfg.Nodes[i].LastRealDelayMs = -1
+				}
+			}
+		}
+	}
+	s.cfg.Touch()
+	_ = saveConfigFile(s.configPath, s.cfg)
+	s.mu.Unlock()
+
+	writeJSON(w, http.StatusOK, map[string]any{"mode": mode, "results": results})
 }
 
 func (s *Server) handleWarpRegister(w http.ResponseWriter, r *http.Request) {
@@ -734,10 +822,38 @@ func (s *Server) handleWarpScan(w http.ResponseWriter, r *http.Request) {
 	if len(cidrs) == 0 {
 		cidrs = s.cfg.Warp.Endpoint.PreferredCIDRs
 	}
+	warpMTU := s.cfg.Warp.MTU
 	s.mu.RUnlock()
 
-	candidates := warp.SampleCandidates(cidrs, warp.DefaultWARPPorts(), req.MaxCandidates)
-	results := s.warpScanner.Scan(r.Context(), candidates)
+	var results []warp.ScanResult
+	if s.customWarpScanner {
+		candidates := warp.SampleCandidates(cidrs, warp.DefaultWARPPorts(), req.MaxCandidates)
+		results = s.warpScanner.Scan(r.Context(), candidates)
+	} else {
+		// Ensure WARP credentials exist so we probe endpoints with REAL WireGuard handshakes + warp=on verification!
+		acc, _, err := warp.EnsureAccount(r.Context(), s.warpStore, s.warpReg)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, fmt.Sprintf("register WARP account before scanning: %v", err))
+			return
+		}
+		candidates := warp.CuratedWARPCandidates()
+		maxCand := req.MaxCandidates
+		if maxCand <= 0 || maxCand > 12 {
+			maxCand = 8
+		}
+		if len(candidates) > maxCand {
+			candidates = candidates[:maxCand]
+		}
+		realScanner := &warp.Scanner{
+			Timeout:     4 * time.Second,
+			Concurrency: 4,
+			Prober: func(pCtx context.Context, ip string, port uint16) (time.Duration, error) {
+				rtt, _, verifyErr := engine.VerifyWarpEndpoint(pCtx, acc, ip, port, warpMTU, 4*time.Second)
+				return rtt, verifyErr
+			},
+		}
+		results = realScanner.Scan(r.Context(), candidates)
+	}
 
 	var best *warp.ScanResult
 	for i := range results {
@@ -756,14 +872,10 @@ func (s *Server) handleWarpScan(w http.ResponseWriter, r *http.Request) {
 		cfgCopy, _ := s.cfg.Clone()
 		s.mu.Unlock()
 
-		if s.engine.Status().Running && cfgCopy != nil {
-			var warpAcc *warp.Account
-			if cfgCopy.Warp.Enabled {
-				warpAcc, _ = s.warpStore.Load()
-			}
-			_ = s.engine.Reload(r.Context(), cfgCopy, s.startOptions(warpAcc))
-			s.broadcast(WSEvent{Type: "status", Data: s.engine.Status()})
+		if lb := s.engine.LogBuffer(); lb != nil {
+			lb.Append("info", "warp", fmt.Sprintf("WARP 實連測速完成，已套用最佳端點 %s:%d (%d ms · warp=on)", best.IP, best.Port, best.LatencyMs))
 		}
+		s.reloadIfRunning(r.Context(), cfgCopy)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{

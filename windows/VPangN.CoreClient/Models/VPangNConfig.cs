@@ -10,6 +10,10 @@ public static class VPangNConstants
     public const string ModeChainWarp = "chain_warp";
     public const string ModeRule = "rule";
 
+    public const string RoutingModeRule = "rule";
+    public const string RoutingModeGlobal = "global";
+    public const string RoutingModeDirect = "direct";
+
     public const string TagDirect = "direct";
     public const string TagReject = "reject";
     public const string TagWarpBuiltin = "warp-builtin";
@@ -64,6 +68,7 @@ public sealed class MetaConfig
     [JsonPropertyName("profile_id")] public string ProfileId { get; set; } = string.Empty;
     [JsonPropertyName("name")] public string Name { get; set; } = "VPangN Default";
     [JsonPropertyName("active_mode")] public string ActiveMode { get; set; } = VPangNConstants.ModeWarp;
+    [JsonPropertyName("routing_mode")] public string RoutingMode { get; set; } = VPangNConstants.RoutingModeRule;
     [JsonPropertyName("selected_group")] public string SelectedGroup { get; set; } = VPangNConstants.TagProxySelect;
     [JsonPropertyName("selected_node_id")] public string? SelectedNodeId { get; set; }
     [JsonPropertyName("updated_at")] public string UpdatedAt { get; set; } = string.Empty;
@@ -171,6 +176,8 @@ public sealed class NodeConfig
     [JsonPropertyName("engine_hint")] public string? EngineHint { get; set; } = "auto";
     [JsonPropertyName("region")] public NodeRegion Region { get; set; } = new();
     [JsonPropertyName("last_latency_ms")] public int LastLatencyMs { get; set; }
+    [JsonPropertyName("last_real_delay_ms")] public int LastRealDelayMs { get; set; }
+    [JsonPropertyName("last_speed_mbps")] public double LastSpeedMBps { get; set; }
     [JsonPropertyName("auth")] public NodeAuthConfig Auth { get; set; } = new();
     [JsonPropertyName("transport")] public NodeTransportConfig Transport { get; set; } = new();
     [JsonPropertyName("tls")] public NodeTlsConfig Tls { get; set; } = new();
@@ -251,6 +258,7 @@ public sealed class SubscriptionConfig
     [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
     [JsonPropertyName("url")] public string Url { get; set; } = string.Empty;
     [JsonPropertyName("user_agent")] public string? UserAgent { get; set; }
+    [JsonPropertyName("auto_group_tag")] public string? AutoGroupTag { get; set; }
     [JsonPropertyName("auto_update")] public bool AutoUpdate { get; set; }
     [JsonPropertyName("update_interval_hours")] public int UpdateIntervalHours { get; set; } = 24;
     [JsonPropertyName("last_updated")] public string? LastUpdated { get; set; }

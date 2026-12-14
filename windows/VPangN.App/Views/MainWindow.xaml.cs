@@ -16,6 +16,7 @@ public sealed partial class MainWindow : Window
 {
     private bool _exiting;
     private string _lastTraySemanticState = string.Empty;
+    private AppWindow? _appWindow;
 
     public IRelayCommand ShowWindowCommand { get; }
 
@@ -45,14 +46,30 @@ public sealed partial class MainWindow : Window
     {
         var hwnd = WindowNative.GetWindowHandle(this);
         var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
-        var appWindow = AppWindow.GetFromWindowId(windowId);
-        appWindow.Resize(new SizeInt32(1220, 800));
+        _appWindow = AppWindow.GetFromWindowId(windowId);
+        _appWindow.Resize(new SizeInt32(1240, 820));
+
+        // Minimize to system tray on window close (X) instead of terminating the proxy session!
+        // Only clicking "退出 VPangN" in the tray menu sets _exiting = true and exits cleanly.
+        _appWindow.Closing += (sender, args) =>
+        {
+            if (!_exiting && App.ViewModel.CloseToTrayEnabled)
+            {
+                args.Cancel = true;
+                sender.Hide();
+            }
+        };
 
         var icoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "vpangn.ico");
         if (File.Exists(icoPath))
         {
-            appWindow.SetIcon(icoPath);
+            _appWindow.SetIcon(icoPath);
         }
+    }
+
+    public void HideToTray()
+    {
+        _appWindow?.Hide();
     }
 
     public void DismissSplash()
@@ -95,6 +112,7 @@ public sealed partial class MainWindow : Window
             "groups" => typeof(GroupsPage),
             "shields" => typeof(ShieldsPage),
             "editor" => typeof(EditorPage),
+            "logs" => typeof(LogsPage),
             "settings" => typeof(SettingsPage),
             _ => typeof(DashboardPage)
         };
@@ -165,9 +183,12 @@ public sealed partial class MainWindow : Window
     private void RefreshTrayNodesMenu()
     {
         TrayNodesSubMenu.Items.Clear();
-        foreach (var target in App.ViewModel.QuickSwitchTargets.Take(8))
+        foreach (var target in App.ViewModel.QuickSwitchTargets.Take(12))
         {
-            var mi = new MenuFlyoutItem { Text = VPangN.CoreClient.Services.Formatters.FormatOutboundLabel(target) };
+            var mi = new MenuFlyoutItem
+            {
+                Text = VPangN.CoreClient.Services.Formatters.FormatOutboundLabel(target, App.ViewModel.Subscriptions)
+            };
             mi.Click += async (_, _) => await App.ViewModel.SelectGroupOutboundAsync(VPangNConstants.TagProxySelect, target);
             TrayNodesSubMenu.Items.Add(mi);
         }
@@ -185,6 +206,7 @@ public sealed partial class MainWindow : Window
 
     private void RestoreWindow()
     {
+        _appWindow?.Show();
         Activate();
     }
 
@@ -194,6 +216,24 @@ public sealed partial class MainWindow : Window
     {
         await App.ViewModel.ToggleConnectionAsync();
     }
+
+    private async void OnTrayRoutingRuleClick(object sender, RoutedEventArgs e)
+        => await App.ViewModel.SetRoutingModeAsync(VPangNConstants.RoutingModeRule);
+
+    private async void OnTrayRoutingGlobalClick(object sender, RoutedEventArgs e)
+        => await App.ViewModel.SetRoutingModeAsync(VPangNConstants.RoutingModeGlobal);
+
+    private async void OnTrayRoutingDirectClick(object sender, RoutedEventArgs e)
+        => await App.ViewModel.SetRoutingModeAsync(VPangNConstants.RoutingModeDirect);
+
+    private async void OnTraySysProxyOnClick(object sender, RoutedEventArgs e)
+        => await App.ViewModel.SetSystemProxyAsync(true);
+
+    private async void OnTraySysProxyOffClick(object sender, RoutedEventArgs e)
+        => await App.ViewModel.SetSystemProxyAsync(false);
+
+    private async void OnTrayToggleTunClick(object sender, RoutedEventArgs e)
+        => await App.ViewModel.SetTunAsync(!App.ViewModel.IsTunEnabled);
 
     private async void OnTrayShieldsOffClick(object sender, RoutedEventArgs e)
         => await App.ViewModel.SetShieldsLevelAsync(VPangNConstants.ShieldsOff);

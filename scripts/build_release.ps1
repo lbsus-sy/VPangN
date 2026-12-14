@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = "v1.0.1",
+    [string]$Version = "v1.1.0",
     [switch]$SkipCore,
     [switch]$SkipAndroid
 )
@@ -8,19 +8,19 @@ $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $DistDir = Join-Path $RepoRoot "dist"
-$StageRoot = Join-Path $DistDir "VPangN-$Version"
-$WinStage = Join-Path $StageRoot "Windows-x64"
-$AndroidStage = Join-Path $StageRoot "Android"
-$ZipPath = Join-Path $DistDir "VPangN-$Version.zip"
+$WinStage = Join-Path $DistDir "VPangN-$Version-windows-x64"
+$WinZipPath = Join-Path $DistDir "VPangN-$Version-windows-x64.zip"
+$AndroidApkPath = Join-Path $DistDir "VPangN-$Version-android.apk"
 
 $GoExe = (Get-Command go -ErrorAction SilentlyContinue).Source
 if (-not $GoExe) { $GoExe = "C:\Program Files\Go\bin\go.exe" }
 
-Write-Output "=== VPangN（唯鵬鵬）Release Builder ($Version) ==="
+Write-Output "=== VPangN（唯鵬鵬）Split Release Builder ($Version) ==="
 
-if (Test-Path $StageRoot) { Remove-Item -Recurse -Force $StageRoot }
-if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
-New-Item -ItemType Directory -Force -Path $WinStage, $AndroidStage | Out-Null
+if (Test-Path $WinStage) { Remove-Item -Recurse -Force $WinStage }
+if (Test-Path $WinZipPath) { Remove-Item -Force $WinZipPath }
+if (Test-Path $AndroidApkPath) { Remove-Item -Force $AndroidApkPath }
+New-Item -ItemType Directory -Force -Path $DistDir, $WinStage | Out-Null
 
 # 1. Build Go Core (Windows x64 + Android libbox.aar)
 if (-not $SkipCore) {
@@ -41,7 +41,7 @@ if (-not $SkipCore) {
     }
 }
 
-# 2. Publish Windows Native App + Self-Contained Single-File Service Installer
+# 2. Publish Windows Native Service + Self-Contained WinUI 3 App
 Write-Output "[2/4] Publishing Windows Native Service (VPangN.Service.exe)..."
 $SvcOut = Join-Path $DistDir "_svc_pub"
 if (Test-Path $SvcOut) { Remove-Item -Recurse -Force $SvcOut }
@@ -57,18 +57,39 @@ dotnet publish (Join-Path $RepoRoot "windows\VPangN.App\VPangN.App.csproj") `
     -o $WinStage
 if ($LASTEXITCODE -ne 0) { throw "Failed to publish VPangN.App" }
 
-# Place single-file self-contained VPangN.Service.exe & Release vpangn-core.exe inside CoreBin/
 $WinCoreBin = Join-Path $WinStage "CoreBin"
 New-Item -ItemType Directory -Force -Path $WinCoreBin | Out-Null
 Copy-Item -Force (Join-Path $RepoRoot "windows\VPangN.App\CoreBin\vpangn-core.exe") (Join-Path $WinCoreBin "vpangn-core.exe")
 Copy-Item -Force (Join-Path $SvcOut "VPangN.Service.exe") (Join-Path $WinCoreBin "VPangN.Service.exe")
-# Clean any loose debug symbols (.pdb) from portable Release package
 Get-ChildItem -Path $WinStage -Recurse -Filter "*.pdb" | Remove-Item -Force -ErrorAction SilentlyContinue
 Remove-Item -Recurse -Force $SvcOut -ErrorAction SilentlyContinue
 
-# 3. Build Android Native APK
+# Write Windows Quickstart Guide directly inside Windows ZIP root
+@"
+============================================================
+  VPangN（唯鵬鵬）$Version — Windows x64 原生免安裝版
+============================================================
+
+1. 請先完整解壓縮整個資料夾（勿直接在壓縮檔內雙擊執行）。
+2. 雙擊啟動 VPangN.App.exe（免安裝 .NET Runtime，已內含全部依賴）。
+3. 一鍵 WARP 秒連：
+   - 點擊首頁中央大按鈕，自動向 Cloudflare WARP 註冊加密金鑰、啟動 sing-box 並以標準 WinINet 格式（127.0.0.1:20808）自動設定 Windows 系統代理。
+   - 可於首頁點擊「檢測出口 / WARP」即時驗證真實出口 IP 與 warp=on 狀態。
+4. 訂閱分組與 v2rayN/Hiddify 全套測速：
+   - 前往「訂閱與節點庫」貼上訂閱連結（支援 Base64 / URI / Clash YAML / sing-box JSON），自動依訂閱分組並建立自動挑選最快節點群組（亦可點擊任意單節點毫秒級熱切換）。
+   - 支援 TCPing、真連接延遲 (URLTest)、真實下載測速 (MB/s)、排序、去重、移除無效節點與 QR 碼分享。
+5. 系統匣常駐與退出：
+   - 點擊視窗右上角關閉按鈕（X）會縮小至右下角系統匣常駐不斷線。
+   - 右鍵系統匣圖示可快速切換路由模式（規則分流／全域代理／直連）、系統代理／WinTUN、訂閱節點與護盾；點選「退出 VPangN（唯鵬鵬）」將優雅關閉並自動還原 Windows 系統代理。
+6. 開啟 WinTUN 全域通道（進階推薦）：
+   - 前往「設定與關於」→ 點擊「安裝並啟動背景服務 (UAC)」後，一般權限即可一鍵開啟 WinTUN 全域接管（零洩漏 DNS 劫持 + 休眠／斷網自動重連）。
+
+Android 手機請直接於 GitHub Releases 下載獨立的 VPangN-$Version-android.apk 安裝。
+"@ | Set-Content -Path (Join-Path $WinStage "QUICKSTART.txt") -Encoding UTF8
+
+# 3. Build Standalone Android Native APK
 if (-not $SkipAndroid) {
-    Write-Output "[3/4] Building Android Native APK..."
+    Write-Output "[3/4] Running Android JUnit tests & building standalone APK..."
     Push-Location (Join-Path $RepoRoot "android")
     try {
         & .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon
@@ -78,38 +99,16 @@ if (-not $SkipAndroid) {
     }
     Copy-Item -Force `
         (Join-Path $RepoRoot "android\app\build\outputs\apk\debug\app-debug.apk") `
-        (Join-Path $AndroidStage "VPangN-$Version-android.apk")
+        $AndroidApkPath
 }
 
-# 4. Write Quickstart Guide & Create Release ZIP
-Write-Output "[4/4] Packaging $ZipPath..."
-@"
-============================================================
-  VPangN（唯鵬鵬）$Version — 即開即用跨平台原生發行版
-============================================================
-
-一、Windows 10 / 11 (x64) 使用方式
-1. 解壓縮整個資料夾（請勿直接在壓縮檔內雙擊執行）。
-2. 進入 Windows-x64\ 資料夾，雙擊啟動 VPangN.App.exe（免安裝 .NET Runtime，已內含全部依賴）。
-3. 新手一鍵秒連：直接點擊首頁中央大按鈕，程式將自動向 Cloudflare WARP 註冊加密金鑰、建立安全代理通道（127.0.0.1:20808），並自動設定 Windows 系統代理，免任何手動設定即可讓瀏覽器立刻加速上網（中斷或關閉程式時會自動還原系統代理）。
-4. 開啟 WinTUN 全域系統代理（推薦）：
-   - 前往左側「設定與關於」→ 點擊「安裝並啟動背景服務 (UAC)」。
-   - 安裝完成後，以後只需一般權限開啟 VPangN，即可一鍵開啟 WinTUN 全域通道（零洩漏 DNS 劫持 + 斷網／休眠自動重連）。
-5. 匯入自訂節點與分流：
-   - 「節點庫 & WARP」支援剪貼簿一鍵匯入 VLESS/REALITY/Hysteria2/TUIC/Trojan/VMess/SS/WireGuard 與訂閱連結。
-   - 「VPangN Shields」提供 關閉 / 標準護盾 / 強力護盾 三段系統級去廣告（同步阻斷 QUIC UDP/443）。
-   - 「三層視覺編輯器」支援卡片表單、拖曳分流畫布（含 Quantumult X 轉 .srs 與即時規則命中測試）及 JSON Schema 原始碼雙向即時同步。
-
-二、Android 8.0+ (arm64-v8a / x86_64) 使用方式
-1. 將 Android\VPangN-$Version-android.apk 傳至手機安裝（或使用 adb install）。
-2. 開啟 VPangN（唯鵬鵬），點擊中央呼吸光環並同意 Android VPN 連線授權即可一鍵 WARP 秒連。
-3. 可於「分應用」頁設定全部應用／黑名單繞過／白名單代理，並可於系統下拉控制中心加入「VPangN · 唯鵬鵬」Quick Settings 快速磁貼。
-
-專案首頁與完整編譯文件請參閱 README.md。
-"@ | Set-Content -Path (Join-Path $StageRoot "QUICKSTART.txt") -Encoding UTF8
-
+# 4. Package Standalone Windows ZIP (APK kept strictly separate!)
+Write-Output "[4/4] Packaging standalone Windows ZIP: $WinZipPath..."
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::CreateFromDirectory($StageRoot, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+[System.IO.Compression.ZipFile]::CreateFromDirectory($WinStage, $WinZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $true)
 
-Get-Item $ZipPath | Select-Object FullName, Length, LastWriteTime
-Write-Output "=== Release package ready: $ZipPath ==="
+Write-Output "=== Split Release Artifacts Ready ==="
+Get-Item $WinZipPath | Select-Object FullName, Length, LastWriteTime
+if (Test-Path $AndroidApkPath) {
+    Get-Item $AndroidApkPath | Select-Object FullName, Length, LastWriteTime
+}

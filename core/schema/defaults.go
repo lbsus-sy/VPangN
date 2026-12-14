@@ -21,6 +21,7 @@ func NewDefaultConfig() *VPangNConfig {
 			ProfileID:     uuid.NewString(),
 			Name:          "VPangN Default",
 			ActiveMode:    ModeWarp,
+			RoutingMode:   RoutingModeRule,
 			SelectedGroup: TagProxySelect,
 			UpdatedAt:     now,
 		},
@@ -308,10 +309,8 @@ func NewDefaultConfig() *VPangNConfig {
 					Detour:     TagProxySelect,
 				},
 				{
-					Tag:        "dns-local",
-					Type:       "udp",
-					Server:     "1.1.1.1",
-					ServerPort: 53,
+					Tag:  "dns-local",
+					Type: "local",
 				},
 			},
 			FakeIP: FakeIPConfig{

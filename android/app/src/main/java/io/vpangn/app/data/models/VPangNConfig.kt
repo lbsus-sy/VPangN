@@ -13,6 +13,10 @@ object VPangNConstants {
     const val MODE_CHAIN_WARP = "chain_warp"
     const val MODE_RULE = "rule"
 
+    const val ROUTING_MODE_RULE = "rule"
+    const val ROUTING_MODE_GLOBAL = "global"
+    const val ROUTING_MODE_DIRECT = "direct"
+
     const val SEMANTIC_DISCONNECTED = "disconnected"
     const val SEMANTIC_WARP_PROTECTED = "warp_protected"
     const val SEMANTIC_NODE_ACCELERATED = "node_accelerated"
@@ -70,6 +74,7 @@ data class MetaConfig(
     @SerialName("profile_id") val profileId: String = "",
     val name: String = "VPangN Default",
     @SerialName("active_mode") val activeMode: String = VPangNConstants.MODE_WARP,
+    @SerialName("routing_mode") val routingMode: String = VPangNConstants.ROUTING_MODE_RULE,
     @SerialName("selected_group") val selectedGroup: String = VPangNConstants.TAG_PROXY_SELECT,
     @SerialName("selected_node_id") val selectedNodeId: String = "",
     @SerialName("updated_at") val updatedAt: String = ""
@@ -184,6 +189,8 @@ data class NodeConfig(
     @SerialName("engine_hint") val engineHint: String = "auto",
     val region: NodeRegion = NodeRegion(),
     @SerialName("last_latency_ms") val lastLatencyMs: Int = 0,
+    @SerialName("last_real_delay_ms") val lastRealDelayMs: Int = 0,
+    @SerialName("last_speed_mbps") val lastSpeedMBps: Double = 0.0,
     val auth: NodeAuthConfig = NodeAuthConfig(),
     val transport: NodeTransportConfig = NodeTransportConfig(),
     val tls: NodeTlsConfig = NodeTlsConfig(),
@@ -255,16 +262,29 @@ data class NodeMultiplexConfig(
 )
 
 @Serializable
+data class SubscriptionTrafficInfo(
+    @SerialName("upload_bytes") val uploadBytes: Long = 0,
+    @SerialName("download_bytes") val downloadBytes: Long = 0,
+    @SerialName("total_bytes") val totalBytes: Long = 0,
+    @SerialName("expire_unix") val expireUnix: Long = 0
+)
+
+@Serializable
 data class SubscriptionConfig(
     val id: String = "",
     val name: String = "",
     val url: String = "",
     @SerialName("user_agent") val userAgent: String = "",
+    @SerialName("auto_group_tag") val autoGroupTag: String = "",
     @SerialName("auto_update") val autoUpdate: Boolean = false,
     @SerialName("update_interval_hours") val updateIntervalHours: Int = 24,
     @SerialName("last_updated") val lastUpdated: String = "",
-    @SerialName("node_count") val nodeCount: Int = 0
-)
+    @SerialName("node_count") val nodeCount: Int = 0,
+    @SerialName("traffic_info") val trafficInfo: SubscriptionTrafficInfo? = null
+) {
+    val resolvedAutoGroupTag: String
+        get() = autoGroupTag.ifBlank { "sub-auto-${id.take(12)}" }
+}
 
 @Serializable
 data class PolicyGroupConfig(
@@ -439,9 +459,11 @@ data class EngineStatus(
     @SerialName("uptime_sec") val uptimeSec: Long = 0,
     @SerialName("start_count") val startCount: Long = 0,
     @SerialName("active_mode") val activeMode: String = VPangNConstants.MODE_WARP,
+    @SerialName("routing_mode") val routingMode: String = VPangNConstants.ROUTING_MODE_RULE,
     @SerialName("semantic_state") val semanticState: String = VPangNConstants.SEMANTIC_DISCONNECTED,
     @SerialName("active_group") val activeGroup: String = VPangNConstants.TAG_PROXY_SELECT,
     @SerialName("selected_outbound") val selectedOutbound: String = VPangNConstants.TAG_WARP_BUILTIN,
+    @SerialName("resolved_outbound") val resolvedOutbound: String = "",
     @SerialName("group_selections") val groupSelections: Map<String, String> = emptyMap(),
     @SerialName("tun_enabled") val tunEnabled: Boolean = false,
     @SerialName("shields_level") val shieldsLevel: String = VPangNConstants.SHIELDS_STANDARD
@@ -536,15 +558,130 @@ data class ParsedQxSummary(
 
 @Serializable
 data class PingNodesResponse(
+    val mode: String = "tcping",
     val results: List<NodePingResult> = emptyList()
 )
 
 @Serializable
 data class NodePingResult(
     val tag: String = "",
+    val mode: String = "",
+    @SerialName("latency_ms") val latencyMs: Int = 0,
+    @SerialName("tcping_ms") val tcpingMs: Int = 0,
+    @SerialName("real_delay_ms") val realDelayMs: Int = 0,
+    val reachable: Boolean = false,
+    val error: String = ""
+)
+
+@Serializable
+data class NodeSpeedResult(
+    @SerialName("node_id") val nodeId: String = "",
+    val tag: String = "",
+    @SerialName("speed_mbps") val speedMBps: Double = 0.0,
+    @SerialName("bytes_read") val bytesRead: Long = 0,
+    @SerialName("duration_ms") val durationMs: Long = 0,
     @SerialName("latency_ms") val latencyMs: Int = 0,
     val reachable: Boolean = false,
     val error: String = ""
+)
+
+@Serializable
+data class SpeedTestNodesResponse(
+    val results: List<NodeSpeedResult> = emptyList()
+)
+
+@Serializable
+data class ImportSubscriptionResponse(
+    val subscription: SubscriptionConfig? = null,
+    val title: String = "",
+    val nodes: List<NodeConfig> = emptyList(),
+    @SerialName("traffic_info") val trafficInfo: SubscriptionTrafficInfo? = null,
+    val warnings: List<String> = emptyList()
+)
+
+@Serializable
+data class UpdateSubscriptionResponse(
+    val subscription: SubscriptionConfig? = null,
+    @SerialName("nodes_count") val nodesCount: Int = 0,
+    val warnings: List<String> = emptyList()
+)
+
+@Serializable
+data class DeleteSubscriptionResponse(
+    val deleted: Boolean = false,
+    @SerialName("removed_nodes") val removedNodes: Int = 0
+)
+
+@Serializable
+data class UpdateAllSubscriptionsResponse(
+    val updated: Int = 0
+)
+
+@Serializable
+data class NodeCountActionResponse(
+    val removed: Int = 0,
+    val remaining: Int = 0,
+    val count: Int = 0,
+    val sorted: Boolean = false
+)
+
+@Serializable
+data class ExportNodeUriResponse(
+    @SerialName("node_id") val nodeId: String = "",
+    val tag: String = "",
+    val uri: String = "",
+    @SerialName("qr_png_b64") val qrPngBase64: String = ""
+)
+
+@Serializable
+data class RoutingModeResponse(
+    @SerialName("routing_mode") val routingMode: String = VPangNConstants.ROUTING_MODE_RULE,
+    val status: EngineStatus = EngineStatus()
+)
+
+@Serializable
+data class ExitIPCheckResult(
+    @SerialName("via_proxy") val viaProxy: Boolean = false,
+    @SerialName("exit_ip") val exitIP: String = "",
+    @SerialName("country_code") val countryCode: String = "",
+    val colo: String = "",
+    @SerialName("warp_status") val warpStatus: String = "",
+    @SerialName("latency_ms") val latencyMs: Int = 0,
+    @SerialName("active_outbound") val activeOutbound: String = "",
+    @SerialName("resolved_outbound") val resolvedOutbound: String = "",
+    val error: String = ""
+)
+
+@Serializable
+data class LogEntryDto(
+    val id: Long = 0,
+    val timestamp: String = "",
+    val level: String = "info",
+    val source: String = "core",
+    val message: String = ""
+)
+
+@Serializable
+data class LogsResponse(
+    val entries: List<LogEntryDto> = emptyList()
+)
+
+@Serializable
+data class ActiveConnectionInfoDto(
+    val id: String = "",
+    val network: String = "",
+    val protocol: String = "",
+    val destination: String = "",
+    val outbound: String = "",
+    val rule: String = "",
+    @SerialName("upload_bytes") val uploadBytes: Long = 0,
+    @SerialName("download_bytes") val downloadBytes: Long = 0,
+    @SerialName("started_at") val startedAt: String = ""
+)
+
+@Serializable
+data class ConnectionsResponse(
+    val connections: List<ActiveConnectionInfoDto> = emptyList()
 )
 
 @Serializable

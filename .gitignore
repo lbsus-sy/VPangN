@@ -32,6 +32,8 @@ android/app/libs/*-sources.jar
 *.aab
 
 # Release packaging outputs (uploaded to GitHub Releases)
+*.db
+cache.db
 dist/
 
 # OS / IDE

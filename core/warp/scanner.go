@@ -59,9 +59,24 @@ func DefaultAnycastCIDRs() []string {
 	}
 }
 
-// DefaultWARPPorts returns commonly reachable Cloudflare WARP WireGuard UDP ports.
+// DefaultWARPPorts returns the standard Cloudflare WARP WireGuard UDP ports prioritized by reliability.
 func DefaultWARPPorts() []uint16 {
-	return []uint16{2408, 500, 1701, 4500, 854, 859, 864, 878, 880, 890, 908, 928, 946}
+	return []uint16{2408, 4500, 500, 1701, 854, 859, 864, 878, 880, 890}
+}
+
+// CuratedWARPCandidates returns Cloudflare's official Anycast endpoints across reliable WireGuard UDP ports.
+func CuratedWARPCandidates() []EndpointCandidate {
+	return []EndpointCandidate{
+		{IP: "engage.cloudflareclient.com", Port: 2408},
+		{IP: "engage.cloudflareclient.com", Port: 4500},
+		{IP: "engage.cloudflareclient.com", Port: 500},
+		{IP: "engage.cloudflareclient.com", Port: 1701},
+		{IP: "162.159.192.1", Port: 2408},
+		{IP: "162.159.193.1", Port: 2408},
+		{IP: "162.159.195.1", Port: 4500},
+		{IP: "188.114.96.1", Port: 2408},
+		{IP: "188.114.97.1", Port: 4500},
+	}
 }
 
 // SampleCandidates expands CIDR prefixes and ports into a bounded randomized candidate list.
@@ -206,8 +221,8 @@ func (s *Scanner) PickFastest(ctx context.Context, candidates []EndpointCandidat
 	return nil, errors.New("no reachable WARP endpoints found")
 }
 
-// DefaultUDPHandshakeProber probes a WARP endpoint by sending a minimal WireGuard-sized
-// UDP probe packet and measuring response time (falling back to TCP 443 RTT check if UDP is quiet).
+// DefaultUDPHandshakeProber probes a WARP endpoint over UDP only (never lying with TCP 443 fallback
+// when UDP is firewalled). For production scanning, api.Server injects a real WireGuard trace prober.
 func DefaultUDPHandshakeProber(ctx context.Context, ip string, port uint16) (time.Duration, error) {
 	addr := net.JoinHostPort(ip, fmt.Sprintf("%d", port))
 	dialer := &net.Dialer{}
@@ -221,9 +236,6 @@ func DefaultUDPHandshakeProber(ctx context.Context, ip string, port uint16) (tim
 		_ = conn.SetDeadline(deadline)
 	}
 
-	// Minimal WireGuard handshake initiation packet shape (type=1, 148 bytes)
-	// Invalid MAC triggers immediate silent drop on some POPs; if UDP times out quickly,
-	// test TCP reachability on the same Anycast IP to measure POP RTT.
 	packet := make([]byte, 148)
 	packet[0] = 0x01
 	start := time.Now()
@@ -232,19 +244,9 @@ func DefaultUDPHandshakeProber(ctx context.Context, ip string, port uint16) (tim
 	}
 
 	buf := make([]byte, 128)
-	_ = conn.SetReadDeadline(time.Now().Add(350 * time.Millisecond))
-	if _, err := conn.Read(buf); err == nil {
-		return time.Since(start), nil
+	_ = conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	if _, err := conn.Read(buf); err != nil {
+		return 0, fmt.Errorf("udp %s no wireguard response: %w", addr, err)
 	}
-
-	// Fallback: measure Anycast POP RTT over TCP 443 on the same Cloudflare IP
-	tcpDialer := &net.Dialer{}
-	start = time.Now()
-	tcpConn, err := tcpDialer.DialContext(ctx, "tcp", net.JoinHostPort(ip, "443"))
-	if err != nil {
-		return 0, err
-	}
-	rtt := time.Since(start)
-	_ = tcpConn.Close()
-	return rtt, nil
+	return time.Since(start), nil
 }

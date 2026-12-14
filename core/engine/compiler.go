@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -87,6 +88,7 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 
 	// 2. Compile user proxy nodes (WireGuard -> endpoints; others -> outbounds)
 	var userNodeTags []string
+	subNodeTags := make(map[string][]string)
 	for _, n := range cfg.Nodes {
 		if !n.Enabled {
 			continue
@@ -99,6 +101,9 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 			sb.Endpoints = append(sb.Endpoints, ep)
 			availableTags[n.Tag] = true
 			userNodeTags = append(userNodeTags, n.Tag)
+			if n.SubscriptionID != "" {
+				subNodeTags[n.SubscriptionID] = append(subNodeTags[n.SubscriptionID], n.Tag)
+			}
 			continue
 		}
 		// Route XHTTP / explicit Xray nodes through Xray bridge if running
@@ -113,6 +118,39 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 		sb.Outbounds = append(sb.Outbounds, out)
 		availableTags[n.Tag] = true
 		userNodeTags = append(userNodeTags, n.Tag)
+		if n.SubscriptionID != "" {
+			subNodeTags[n.SubscriptionID] = append(subNodeTags[n.SubscriptionID], n.Tag)
+		}
+	}
+
+	// 2b. Compile per-subscription auto-fastest URLTest groups (Hiddify / v2rayN style)
+	var subAutoGroupTags []string
+	for _, sub := range cfg.Subscriptions {
+		members := subNodeTags[sub.ID]
+		if len(members) == 0 {
+			continue
+		}
+		subGroupTag := sub.AutoGroupTag
+		if strings.TrimSpace(subGroupTag) == "" {
+			subGroupTag = schema.SubAutoGroupTag(sub.ID)
+		}
+		if availableTags[subGroupTag] {
+			continue
+		}
+		urlTestURL := defaultString(cfg.Warp.Failover.HealthCheckURL, "https://www.gstatic.com/generate_204")
+		sb.Outbounds = append(sb.Outbounds, option.Outbound{
+			Type: C.TypeURLTest,
+			Tag:  subGroupTag,
+			Options: &option.URLTestOutboundOptions{
+				Outbounds:                 members,
+				URL:                       urlTestURL,
+				Interval:                  badoption.Duration(3 * time.Minute),
+				Tolerance:                 50,
+				InterruptExistConnections: false,
+			},
+		})
+		availableTags[subGroupTag] = true
+		subAutoGroupTags = append(subAutoGroupTags, subGroupTag)
 	}
 
 	// 3. Compile built-in Cloudflare WARP endpoint (and optional Chain/Detour WARP landing)
@@ -187,7 +225,7 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 	})
 
 	for _, g := range selectorGroups {
-		members := resolveGroupMembers(g, userNodeTags, availableTags, false)
+		members := resolveGroupMembersWithSubs(g, subAutoGroupTags, userNodeTags, availableTags, false)
 		if len(members) == 0 {
 			members = []string{schema.TagDirect}
 		}
@@ -215,8 +253,11 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 			return option.Options{}, fmt.Errorf("invalid mixed inbound listen address %q: %w", listenAddr, err)
 		}
 		addrOpt := badoption.Addr(parsedAddr)
-		// Disable OS system HTTP proxy automatically when WinTUN global tunnel is active to avoid double proxying
-		setSysProxy := cfg.Engine.MixedInbound.SetSystemProxy && !cfg.Engine.TUN.Enabled
+		// On Windows, sing-box's SetSystemProxy writes "http://127.0.0.1:PORT" into HKCU ProxyServer,
+		// which breaks HTTPS CONNECT in Chrome/Edge and fails under SYSTEM Windows Service.
+		// Windows system proxy is instead applied natively via WinINet ("127.0.0.1:PORT" without http://)
+		// by the user-session app. Keep sing-box's SetSystemProxy disabled on Windows.
+		setSysProxy := cfg.Engine.MixedInbound.SetSystemProxy && !cfg.Engine.TUN.Enabled && runtime.GOOS != "windows"
 		sb.Inbounds = append(sb.Inbounds, option.Inbound{
 			Type: C.TypeMixed,
 			Tag:  "mixed-in",
@@ -270,8 +311,15 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 	}
 
 	// 6. Compile VPangN Shields rule sets, DNS rules, and Route rules
+	routingMode := strings.ToLower(strings.TrimSpace(cfg.Meta.RoutingMode))
+	if routingMode == "" {
+		routingMode = schema.RoutingModeRule
+	}
+
 	finalOutbound := cfg.Routing.FinalOutbound
-	if !availableTags[finalOutbound] {
+	if routingMode == schema.RoutingModeDirect {
+		finalOutbound = schema.TagDirect
+	} else if !availableTags[finalOutbound] {
 		if availableTags[schema.TagProxySelect] {
 			finalOutbound = schema.TagProxySelect
 		} else if availableTags[schema.TagWarpBuiltin] {
@@ -371,7 +419,7 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 		}
 	}
 
-	// Sort and compile ordered routing rules
+	// Sort and compile ordered routing rules according to RoutingMode (rule | global | direct)
 	sortedRules := make([]schema.RouteRuleConfig, len(cfg.Routing.Rules))
 	copy(sortedRules, cfg.Routing.Rules)
 	sort.SliceStable(sortedRules, func(i, j int) bool {
@@ -380,6 +428,19 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 	for _, r := range sortedRules {
 		if !r.Enabled {
 			continue
+		}
+		// In global mode, only keep private/LAN bypass and reject/hijack rules so all external traffic proxies.
+		if routingMode == schema.RoutingModeGlobal {
+			isPrivateDirect := r.Match.IPPrivate && (r.Action == schema.ActionDirect || r.Target == schema.TagLANDirect)
+			if !isPrivateDirect && r.Action != schema.ActionReject && r.Action != schema.ActionHijackDNS {
+				continue
+			}
+		}
+		// In direct mode, skip proxy routing rules (keep only reject/hijack-dns/direct).
+		if routingMode == schema.RoutingModeDirect {
+			if r.Action != schema.ActionReject && r.Action != schema.ActionHijackDNS && r.Action != schema.ActionDirect {
+				continue
+			}
 		}
 		compiled, ok := compileRouteRule(&r, availableTags, knownRuleSets)
 		if ok {
@@ -942,8 +1003,12 @@ func compileRouteRule(r *schema.RouteRuleConfig, availableTags map[string]bool, 
 }
 
 func resolveGroupMembers(g schema.PolicyGroupConfig, userNodeTags []string, availableTags map[string]bool, appendWarpFailover bool) []string {
+	return resolveGroupMembersWithSubs(g, nil, userNodeTags, availableTags, appendWarpFailover)
+}
+
+func resolveGroupMembersWithSubs(g schema.PolicyGroupConfig, subAutoGroupTags []string, userNodeTags []string, availableTags map[string]bool, appendWarpFailover bool) []string {
 	seen := make(map[string]bool)
-	out := make([]string, 0, len(g.Members)+len(userNodeTags)+2)
+	out := make([]string, 0, len(g.Members)+len(subAutoGroupTags)+len(userNodeTags)+2)
 	add := func(tag string) {
 		if tag == "" || tag == g.Tag || seen[tag] || !availableTags[tag] {
 			return
@@ -955,13 +1020,18 @@ func resolveGroupMembers(g schema.PolicyGroupConfig, userNodeTags []string, avai
 	for _, m := range g.Members {
 		add(m)
 	}
-	// Automatically populate proxy-select and auto-urltest with all enabled custom nodes + warp-chain
-	if g.Tag == schema.TagProxySelect || g.Tag == schema.TagAutoURLTest {
+	// Automatically populate proxy-select with subscription auto-fastest groups + all enabled custom nodes + warp-chain
+	if g.Tag == schema.TagProxySelect {
+		for _, sg := range subAutoGroupTags {
+			add(sg)
+		}
 		for _, nt := range userNodeTags {
 			add(nt)
 		}
-		if g.Tag == schema.TagProxySelect {
-			add(schema.TagWarpChain)
+		add(schema.TagWarpChain)
+	} else if g.Tag == schema.TagAutoURLTest {
+		for _, nt := range userNodeTags {
+			add(nt)
 		}
 	}
 	if appendWarpFailover {

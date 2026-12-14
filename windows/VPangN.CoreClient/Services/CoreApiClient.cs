@@ -42,7 +42,7 @@ public sealed class CoreApiClient : IDisposable
         AuthToken = authToken;
         IsNamedPipe = isNamedPipe;
         _ownsHttpClient = ownsHttpClient;
-        _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
+        _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
         _http.BaseAddress = BaseUri;
         if (!string.IsNullOrEmpty(authToken))
         {
@@ -127,12 +127,99 @@ public sealed class CoreApiClient : IDisposable
             new { tag, name, content, save_to_config = saveToConfig },
             ct);
 
-    public Task<PingNodesResponse> PingNodesAsync(IEnumerable<string>? tags = null, int timeoutMs = 3000, CancellationToken ct = default)
+    public Task<PingNodesResponse> PingNodesAsync(
+        IEnumerable<string>? tags = null,
+        int timeoutMs = 3000,
+        CancellationToken ct = default,
+        string mode = "tcping",
+        string? subscriptionId = null,
+        string? testUrl = null)
         => SendAsync<PingNodesResponse>(
             HttpMethod.Post,
             "api/v1/nodes/ping",
-            new { tags = tags?.ToList() ?? new List<string>(), timeout_ms = timeoutMs },
+            new
+            {
+                tags = tags?.ToList() ?? new List<string>(),
+                subscription_id = subscriptionId ?? string.Empty,
+                mode,
+                test_url = testUrl ?? string.Empty,
+                timeout_ms = timeoutMs
+            },
             ct);
+
+    public Task<SpeedTestNodesResponse> SpeedTestNodesAsync(
+        IEnumerable<string>? tags = null,
+        string? subscriptionId = null,
+        int timeoutMs = 8000,
+        string? testUrl = null,
+        CancellationToken ct = default)
+        => SendAsync<SpeedTestNodesResponse>(
+            HttpMethod.Post,
+            "api/v1/nodes/speedtest",
+            new
+            {
+                tags = tags?.ToList() ?? new List<string>(),
+                subscription_id = subscriptionId ?? string.Empty,
+                test_url = testUrl ?? string.Empty,
+                timeout_ms = timeoutMs
+            },
+            ct);
+
+    public Task<NodeCountActionResponse> SortNodesAsync(string by = "real_delay", string? subscriptionId = null, CancellationToken ct = default)
+        => SendAsync<NodeCountActionResponse>(
+            HttpMethod.Post,
+            "api/v1/nodes/sort",
+            new { by, subscription_id = subscriptionId ?? string.Empty },
+            ct);
+
+    public Task<NodeCountActionResponse> DeduplicateNodesAsync(CancellationToken ct = default)
+        => SendAsync<NodeCountActionResponse>(HttpMethod.Post, "api/v1/nodes/deduplicate", new { }, ct);
+
+    public Task<NodeCountActionResponse> PruneDeadNodesAsync(string? subscriptionId = null, CancellationToken ct = default)
+        => SendAsync<NodeCountActionResponse>(
+            HttpMethod.Post,
+            "api/v1/nodes/prune-dead",
+            new { subscription_id = subscriptionId ?? string.Empty },
+            ct);
+
+    public Task<ExportNodeUriResponse> ExportNodeUriAsync(string idOrTag, CancellationToken ct = default)
+        => SendAsync<ExportNodeUriResponse>(HttpMethod.Get, $"api/v1/nodes/{Uri.EscapeDataString(idOrTag)}/uri", null, ct);
+
+    public Task<UpdateSubscriptionResponse> UpdateSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
+        => SendAsync<UpdateSubscriptionResponse>(
+            HttpMethod.Post,
+            $"api/v1/subscriptions/{Uri.EscapeDataString(subscriptionId)}/update",
+            new { },
+            ct);
+
+    public Task<UpdateAllSubscriptionsResponse> UpdateAllSubscriptionsAsync(CancellationToken ct = default)
+        => SendAsync<UpdateAllSubscriptionsResponse>(HttpMethod.Post, "api/v1/subscriptions/update-all", new { }, ct);
+
+    public Task<DeleteSubscriptionResponse> DeleteSubscriptionAsync(string subscriptionId, CancellationToken ct = default)
+        => SendAsync<DeleteSubscriptionResponse>(
+            HttpMethod.Delete,
+            $"api/v1/subscriptions/{Uri.EscapeDataString(subscriptionId)}",
+            null,
+            ct);
+
+    public Task<RoutingModeResponse> SetRoutingModeAsync(string routingMode, CancellationToken ct = default)
+        => SendAsync<RoutingModeResponse>(
+            HttpMethod.Put,
+            "api/v1/routing/mode",
+            new { routing_mode = routingMode },
+            ct);
+
+    public Task<ExitIPCheckResult> CheckExitIPAsync(CancellationToken ct = default)
+        => SendAsync<ExitIPCheckResult>(HttpMethod.Get, "api/v1/system/ip-check", null, ct);
+
+    public Task<LogsResponse> GetLogsAsync(int limit = 150, CancellationToken ct = default)
+        => SendAsync<LogsResponse>(HttpMethod.Get, $"api/v1/logs?limit={limit}", null, ct);
+
+    public Task<JsonElement> ClearLogsAsync(CancellationToken ct = default)
+        => SendAsync<JsonElement>(HttpMethod.Delete, "api/v1/logs", null, ct);
+
+    public Task<ConnectionsResponse> GetConnectionsAsync(CancellationToken ct = default)
+        => SendAsync<ConnectionsResponse>(HttpMethod.Get, "api/v1/connections", null, ct);
 
     public Task<WarpRegisterResponse> RegisterWarpAsync(CancellationToken ct = default)
         => SendAsync<WarpRegisterResponse>(HttpMethod.Post, "api/v1/warp/register", null, ct);

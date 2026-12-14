@@ -14,6 +14,7 @@ import (
 
 // SubscriptionResult wraps parsed nodes and optional traffic quota metadata from a subscription URL.
 type SubscriptionResult struct {
+	Title    string                          `json:"title,omitempty"`
 	Nodes    []schema.NodeConfig             `json:"nodes"`
 	Traffic  *schema.SubscriptionTrafficInfo `json:"traffic_info,omitempty"`
 	Warnings []string                        `json:"warnings,omitempty"`
@@ -64,7 +65,7 @@ func FetchSubscription(ctx context.Context, client *http.Client, subURL string, 
 		client = &http.Client{Timeout: 20 * time.Second}
 	}
 	if strings.TrimSpace(userAgent) == "" {
-		userAgent = "VPangN/1.0 (sing-box)"
+		userAgent = "VPangN/1.1 (sing-box; clash-meta; v2rayN)"
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, subURL, nil)
@@ -87,11 +88,26 @@ func FetchSubscription(ctx context.Context, client *http.Client, subURL string, 
 		return nil, fmt.Errorf("read subscription body: %w", err)
 	}
 
-	nodes, warnings := ParseURIBatch(string(body))
+	nodes, warnings := ParseAutoContent(string(body))
 	traffic := ParseUserInfoHeader(resp.Header.Get("Subscription-Userinfo"))
+	title := parseProfileTitle(resp.Header.Get("Profile-Title"))
 	return &SubscriptionResult{
+		Title:    title,
 		Nodes:    nodes,
 		Traffic:  traffic,
 		Warnings: warnings,
 	}, nil
+}
+
+func parseProfileTitle(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(strings.ToLower(trimmed), "base64:") {
+		if decoded, err := decodeBase64Flexible(trimmed[7:]); err == nil && strings.TrimSpace(decoded) != "" {
+			return strings.TrimSpace(decoded)
+		}
+	}
+	return trimmed
 }

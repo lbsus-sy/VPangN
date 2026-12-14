@@ -24,9 +24,11 @@ type EngineStatus struct {
 	UptimeSec        int64             `json:"uptime_sec"`
 	StartCount       int64             `json:"start_count"`
 	ActiveMode       string            `json:"active_mode"`
+	RoutingMode      string            `json:"routing_mode"`
 	SemanticState    string            `json:"semantic_state"`
 	ActiveGroup      string            `json:"active_group"`
 	SelectedOutbound string            `json:"selected_outbound"`
+	ResolvedOutbound string            `json:"resolved_outbound,omitempty"`
 	GroupSelections  map[string]string `json:"group_selections"`
 	MixedListen      string            `json:"mixed_listen,omitempty"`
 	TUNEnabled       bool              `json:"tun_enabled"`
@@ -45,13 +47,54 @@ type TrafficStats struct {
 	Timestamp           string `json:"timestamp"`
 }
 
-// NodePingResult reports a node's latency test result.
+// NodePingResult reports a node's TCPing and/or Real Delay (URLTest) latency result.
 type NodePingResult struct {
-	NodeID    string `json:"node_id,omitempty"`
-	Tag       string `json:"tag"`
-	LatencyMs int    `json:"latency_ms"`
-	Reachable bool   `json:"reachable"`
-	Error     string `json:"error,omitempty"`
+	NodeID      string `json:"node_id,omitempty"`
+	Tag         string `json:"tag"`
+	Mode        string `json:"mode,omitempty"` // tcping | real | both
+	LatencyMs   int    `json:"latency_ms"`
+	TCPingMs    int    `json:"tcping_ms,omitempty"`
+	RealDelayMs int    `json:"real_delay_ms,omitempty"`
+	Reachable   bool   `json:"reachable"`
+	Error       string `json:"error,omitempty"`
+}
+
+// NodeSpeedResult reports a node's real HTTP download throughput measurement.
+type NodeSpeedResult struct {
+	NodeID     string  `json:"node_id,omitempty"`
+	Tag        string  `json:"tag"`
+	SpeedMBps  float64 `json:"speed_mbps"`
+	BytesRead  int64   `json:"bytes_read"`
+	DurationMs int64   `json:"duration_ms"`
+	LatencyMs  int     `json:"latency_ms"`
+	Reachable  bool    `json:"reachable"`
+	Error      string  `json:"error,omitempty"`
+}
+
+// ExitIPCheckResult reports live external exit IP, country, Cloudflare POP, and WARP status.
+type ExitIPCheckResult struct {
+	ViaProxy         bool   `json:"via_proxy"`
+	ExitIP           string `json:"exit_ip,omitempty"`
+	CountryCode      string `json:"country_code,omitempty"`
+	Colo             string `json:"colo,omitempty"`
+	WarpStatus       string `json:"warp_status,omitempty"` // on | plus | off
+	LatencyMs        int    `json:"latency_ms"`
+	ActiveOutbound   string `json:"active_outbound,omitempty"`
+	ResolvedOutbound string `json:"resolved_outbound,omitempty"`
+	Error            string `json:"error,omitempty"`
+}
+
+// ActiveConnectionInfo represents a live proxied TCP/UDP flow in the diagnostics inspector.
+type ActiveConnectionInfo struct {
+	ID            string `json:"id"`
+	Network       string `json:"network"`
+	Protocol      string `json:"protocol,omitempty"`
+	Destination   string `json:"destination"`
+	Outbound      string `json:"outbound"`
+	Rule          string `json:"rule,omitempty"`
+	UploadBytes   int64  `json:"upload_bytes"`
+	DownloadBytes int64  `json:"download_bytes"`
+	StartedAt     string `json:"started_at"`
 }
 
 // RuleMatchQuery is the input to the instant rule hit tester in the visual routing canvas.
@@ -90,5 +133,10 @@ type ProxyEngine interface {
 	GroupSelections() map[string]string
 	TrafficSnapshot() TrafficStats
 	PingNodes(ctx context.Context, cfg *schema.VPangNConfig, nodeTags []string, timeout time.Duration) []NodePingResult
+	TestNodes(ctx context.Context, cfg *schema.VPangNConfig, nodeTags []string, mode string, testURL string, timeout time.Duration) []NodePingResult
+	SpeedTestNodes(ctx context.Context, cfg *schema.VPangNConfig, nodeTags []string, testURL string, timeout time.Duration) []NodeSpeedResult
+	CheckExitIP(ctx context.Context, cfg *schema.VPangNConfig, timeout time.Duration) ExitIPCheckResult
+	ActiveConnections() []ActiveConnectionInfo
+	LogBuffer() *LogBuffer
 	TestRuleMatch(cfg *schema.VPangNConfig, query RuleMatchQuery) RuleMatchResult
 }

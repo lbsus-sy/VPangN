@@ -8,14 +8,19 @@ import io.vpangn.app.data.Formatters
 import io.vpangn.app.data.InstalledAppItem
 import io.vpangn.app.data.PerAppMode
 import io.vpangn.app.data.PerAppPolicy
+import io.vpangn.app.data.models.ActiveConnectionInfoDto
 import io.vpangn.app.data.models.BlockedEvent
 import io.vpangn.app.data.models.EngineStatus
+import io.vpangn.app.data.models.ExitIPCheckResult
+import io.vpangn.app.data.models.ExportNodeUriResponse
+import io.vpangn.app.data.models.LogEntryDto
 import io.vpangn.app.data.models.NodeAuthConfig
 import io.vpangn.app.data.models.NodeConfig
 import io.vpangn.app.data.models.NodeTlsConfig
 import io.vpangn.app.data.models.NodeTransportConfig
 import io.vpangn.app.data.models.RuleMatchResult
 import io.vpangn.app.data.models.ShieldsStatsSnapshot
+import io.vpangn.app.data.models.SubscriptionConfig
 import io.vpangn.app.data.models.TrafficStats
 import io.vpangn.app.data.models.VPangNConstants
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +40,7 @@ enum class AppThemeMode { SYSTEM, DARK, LIGHT }
 data class VPangNUiState(
     val isReady: Boolean = false,
     val isBusy: Boolean = false,
+    val isTestingNodes: Boolean = false,
     val coreVersion: String = "VPangN（唯鵬鵬）· sing-box",
     val statusBanner: String = "正在初始化 Go 共享核心…",
     val errorMessage: String? = null,
@@ -47,6 +53,11 @@ data class VPangNUiState(
     val warpStatus: String = "開箱即用 · 自動註冊就緒",
     val warpEndpoint: String = "engage.cloudflareclient.com:2408",
     val warpLatency: String = "未測速",
+    val exitIpSummary: String = "點擊檢測真實出口 IP 與 WARP 狀態",
+    val lastExitIpCheck: ExitIPCheckResult? = null,
+    val logs: List<LogEntryDto> = emptyList(),
+    val activeConnections: List<ActiveConnectionInfoDto> = emptyList(),
+    val shareNodePreview: ExportNodeUriResponse? = null,
     val ruleTestInput: String = "https://api.openai.com/v1/chat",
     val ruleTestResult: RuleMatchResult? = null,
     val editingNodeIndex: Int = -1,
@@ -131,6 +142,12 @@ class VPangNViewModel(
                 shieldsPulseTick = st.shieldsPulseTick + 1,
                 lastBlockedDomain = "${event.domain} (${event.network.uppercase()})"
             )
+        }
+    }
+
+    fun applyLiveLog(entry: LogEntryDto) {
+        _uiState.update { st ->
+            st.copy(logs = (st.logs + entry).takeLast(200))
         }
     }
 
@@ -281,11 +298,21 @@ class VPangNViewModel(
         if (url.isBlank()) return
         scope.launch {
             try {
-                core.importSubscription(url.trim(), name.ifBlank { "訂閱來源" }, addToConfig = true)
+                _uiState.update { it.copy(statusBanner = "正在同步訂閱（支援 Base64 / Clash YAML / sing-box）…") }
+                val res = core.importSubscription(url.trim(), name.trim(), addToConfig = true)
                 val cfg = core.getConfig()
+                val env = core.getStatus()
                 configStore.loadFromCore(cfg)
+                val title = res.subscription?.name?.ifBlank { name } ?: name.ifBlank { "訂閱來源" }
                 _uiState.update {
-                    it.copy(statusBanner = "訂閱同步完成，目前共 ${cfg.nodes.size} 個節點", errorMessage = null)
+                    it.copy(
+                        engine = env.engine,
+                        statusBanner = "訂閱「$title」已匯入 ${res.nodes.size} 個節點並建立自動最快群組",
+                        errorMessage = null
+                    )
+                }
+                if (res.subscription != null && res.nodes.isNotEmpty()) {
+                    testNodes(mode = "tcping", subscriptionId = res.subscription.id)
                 }
             } catch (ex: Exception) {
                 _uiState.update { it.copy(errorMessage = "拉取訂閱失敗：${ex.message}") }
@@ -293,24 +320,246 @@ class VPangNViewModel(
         }
     }
 
-    fun pingAllNodes() {
+    fun updateSubscription(subscriptionId: String) {
         scope.launch {
             try {
-                _uiState.update { it.copy(statusBanner = "正在批次測速所有節點…") }
-                val res = core.pingNodes(emptyList(), 3000)
-                val byTag = res.results.associateBy { it.tag }
-                configStore.commitVisualChange(ConfigOrigin.QUICK_ACTION) { cfg ->
-                    cfg.copy(
-                        nodes = cfg.nodes.map { n ->
-                            val r = byTag[n.tag]
-                            if (r != null) n.copy(lastLatencyMs = if (r.reachable) r.latencyMs else -1) else n
-                        }
+                _uiState.update { it.copy(statusBanner = "正在更新訂閱與流量資訊…") }
+                val res = core.updateSubscription(subscriptionId)
+                val cfg = core.getConfig()
+                configStore.loadFromCore(cfg)
+                _uiState.update {
+                    it.copy(
+                        statusBanner = "訂閱「${res.subscription?.name ?: ""}」已更新（${res.nodesCount} 個節點）",
+                        errorMessage = null
                     )
                 }
-                _uiState.update { it.copy(statusBanner = "完成 ${res.results.size} 個節點測速") }
+                testNodes(mode = "tcping", subscriptionId = subscriptionId)
             } catch (ex: Exception) {
-                _uiState.update { it.copy(errorMessage = "批次測速失敗：${ex.message}") }
+                _uiState.update { it.copy(errorMessage = "更新訂閱失敗：${ex.message}") }
             }
+        }
+    }
+
+    fun updateAllSubscriptions() {
+        scope.launch {
+            try {
+                _uiState.update { it.copy(statusBanner = "正在更新全部訂閱…") }
+                val res = core.updateAllSubscriptions()
+                val cfg = core.getConfig()
+                configStore.loadFromCore(cfg)
+                _uiState.update { it.copy(statusBanner = "已同步 ${res.updated} 個訂閱來源", errorMessage = null) }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "更新全部訂閱失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun deleteSubscription(subscriptionId: String) {
+        scope.launch {
+            try {
+                val res = core.deleteSubscription(subscriptionId)
+                val cfg = core.getConfig()
+                val env = core.getStatus()
+                configStore.loadFromCore(cfg)
+                _uiState.update {
+                    it.copy(
+                        engine = env.engine,
+                        statusBanner = "已刪除訂閱與 ${res.removedNodes} 個關聯節點",
+                        errorMessage = null
+                    )
+                }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "刪除訂閱失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun selectSubscriptionAuto(sub: SubscriptionConfig) {
+        selectOutbound(VPangNConstants.TAG_PROXY_SELECT, sub.resolvedAutoGroupTag)
+    }
+
+    fun pingAllNodes() = testNodes(mode = "tcping")
+
+    fun testNodes(
+        mode: String = "tcping",
+        tags: List<String> = emptyList(),
+        subscriptionId: String = ""
+    ) {
+        scope.launch {
+            _uiState.update { it.copy(isTestingNodes = true) }
+            try {
+                val label = when (mode) {
+                    "real" -> "真連接延遲 (URLTest)"
+                    "both" -> "TCPing + 真連接延遲"
+                    else -> "TCPing"
+                }
+                _uiState.update { it.copy(statusBanner = "正在執行 $label 測速…") }
+                val timeoutMs = if (mode == "tcping") 3000 else 5000
+                val res = core.testNodes(tags, subscriptionId, mode, "", timeoutMs)
+                val cfg = core.getConfig()
+                configStore.loadFromCore(cfg)
+                val ok = res.results.count { it.reachable }
+                _uiState.update {
+                    it.copy(
+                        statusBanner = "完成 $label：$ok/${res.results.size} 個節點可用",
+                        errorMessage = null
+                    )
+                }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "測速失敗：${ex.message}") }
+            } finally {
+                _uiState.update { it.copy(isTestingNodes = false) }
+            }
+        }
+    }
+
+    fun speedTestNodes(
+        tags: List<String> = emptyList(),
+        subscriptionId: String = ""
+    ) {
+        scope.launch {
+            _uiState.update { it.copy(isTestingNodes = true, statusBanner = "正在透過代理節點執行真實下載測速 (MB/s)…") }
+            try {
+                val res = core.speedTestNodes(tags, subscriptionId, "", 8000)
+                val cfg = core.getConfig()
+                configStore.loadFromCore(cfg)
+                val best = res.results.filter { it.reachable }.maxByOrNull { it.speedMBps }
+                val bestText = if (best != null) "最快 ${best.tag}: ${Formatters.formatSpeedMBps(best.speedMBps)}" else "無可用節點"
+                _uiState.update {
+                    it.copy(
+                        statusBanner = "下載測速完成（${res.results.count { r -> r.reachable }}/${res.results.size} 可用 · $bestText）",
+                        errorMessage = null
+                    )
+                }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "真實下載測速失敗：${ex.message}") }
+            } finally {
+                _uiState.update { it.copy(isTestingNodes = false) }
+            }
+        }
+    }
+
+    fun sortNodes(by: String = "real_delay", subscriptionId: String = "") {
+        scope.launch {
+            try {
+                core.sortNodes(by, subscriptionId)
+                val cfg = core.getConfig()
+                configStore.loadFromCore(cfg)
+                _uiState.update { it.copy(statusBanner = "已依 $by 排序節點", errorMessage = null) }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "排序失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun deduplicateNodes() {
+        scope.launch {
+            try {
+                val res = core.deduplicateNodes()
+                val cfg = core.getConfig()
+                configStore.loadFromCore(cfg)
+                _uiState.update { it.copy(statusBanner = "去重完成：移除 ${res.removed} 個重複節點，剩餘 ${res.remaining} 個", errorMessage = null) }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "去重失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun pruneDeadNodes(subscriptionId: String = "") {
+        scope.launch {
+            try {
+                val res = core.pruneDeadNodes(subscriptionId)
+                val cfg = core.getConfig()
+                configStore.loadFromCore(cfg)
+                _uiState.update { it.copy(statusBanner = "清理完成：移除 ${res.removed} 個無效／逾時節點", errorMessage = null) }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "清理失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun requestShareNode(idOrTag: String) {
+        scope.launch {
+            try {
+                val res = core.exportNodeUri(idOrTag)
+                _uiState.update { it.copy(shareNodePreview = res, errorMessage = null) }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "匯出節點連結失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun dismissShareNode() {
+        _uiState.update { it.copy(shareNodePreview = null) }
+    }
+
+    fun deleteNodeById(nodeId: String) {
+        scope.launch {
+            try {
+                configStore.commitVisualChange(ConfigOrigin.QUICK_ACTION) { cfg ->
+                    cfg.copy(nodes = cfg.nodes.filterNot { it.id == nodeId })
+                }
+                val saved = core.saveConfig(configStore.currentConfig, reload = _uiState.value.engine.running)
+                configStore.markSaved(saved)
+                _uiState.update { it.copy(statusBanner = "已刪除節點並同步核心", errorMessage = null) }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "刪除節點失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun setRoutingMode(mode: String) {
+        scope.launch {
+            try {
+                val res = core.setRoutingMode(mode)
+                val cfg = core.getConfig()
+                configStore.loadFromCore(cfg)
+                _uiState.update {
+                    it.copy(
+                        engine = res.status,
+                        statusBanner = "路由模式已切換：${Formatters.formatRoutingMode(res.routingMode)}",
+                        errorMessage = null
+                    )
+                }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "切換路由模式失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun checkExitIP() {
+        scope.launch {
+            _uiState.update { it.copy(exitIpSummary = "正在透過目前通道驗證出口 IP 與 WARP 狀態…") }
+            try {
+                val res = core.checkExitIP()
+                val text = if (res.error.isNotBlank()) {
+                    "出口檢測失敗：${res.error}"
+                } else {
+                    val warpBadge = if (res.warpStatus == "on" || res.warpStatus == "plus") "WARP ${res.warpStatus.uppercase()} ✅" else "代理 / 直連"
+                    val via = if (res.viaProxy) "代理出口" else "本機直連"
+                    "$via · ${res.exitIP} (${res.countryCode}/${res.colo}) · $warpBadge · ${res.latencyMs} ms"
+                }
+                _uiState.update { it.copy(lastExitIpCheck = res, exitIpSummary = text) }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(exitIpSummary = "出口檢測失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun refreshDiagnostics() {
+        scope.launch {
+            runCatching {
+                val logs = core.getLogs(200)
+                val conns = core.getConnections()
+                _uiState.update { it.copy(logs = logs, activeConnections = conns) }
+            }
+        }
+    }
+
+    fun clearLogs() {
+        scope.launch {
+            runCatching { core.clearLogs() }
+            _uiState.update { it.copy(logs = emptyList()) }
         }
     }
 

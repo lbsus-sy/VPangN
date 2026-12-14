@@ -6,6 +6,7 @@ import io.vpangn.app.data.CoreEventListener
 import io.vpangn.app.data.LibboxCoreBridge
 import io.vpangn.app.data.models.BlockedEvent
 import io.vpangn.app.data.models.EngineStatus
+import io.vpangn.app.data.models.LogEntryDto
 import io.vpangn.app.data.models.NetworkRecoveryEvent
 import io.vpangn.app.data.models.ShieldsStatsSnapshot
 import io.vpangn.app.data.models.TrafficStats
@@ -58,6 +59,9 @@ class VPangNApplication : Application() {
 
     private val _networkRecoveries = MutableSharedFlow<NetworkRecoveryEvent>(extraBufferCapacity = 8)
     val networkRecoveries: SharedFlow<NetworkRecoveryEvent> = _networkRecoveries.asSharedFlow()
+
+    private val _coreLogs = MutableSharedFlow<LogEntryDto>(extraBufferCapacity = 64)
+    val coreLogs: SharedFlow<LogEntryDto> = _coreLogs.asSharedFlow()
 
     override fun onCreate() {
         super.onCreate()
@@ -117,6 +121,10 @@ class VPangNApplication : Application() {
 
                     override fun onNetworkRecovery(event: NetworkRecoveryEvent) {
                         _networkRecoveries.tryEmit(event)
+                    }
+
+                    override fun onLog(entry: LogEntryDto) {
+                        _coreLogs.tryEmit(entry)
                     }
                 }
             )

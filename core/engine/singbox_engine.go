@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/include"
+	sbLog "github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/protocol/group"
 	singService "github.com/sagernet/sing/service"
 	"github.com/vpangn/vpangn/core/schema"
@@ -29,6 +29,7 @@ type SingBoxEngine struct {
 	shieldStats     *shields.StatsTracker
 	xray            *XrayAdapter
 	tracker         *TelemetryTracker
+	logs            *LogBuffer
 	compiledShields []shields.CompiledShieldSet
 	startedAt       time.Time
 	running         bool
@@ -39,12 +40,51 @@ var _ ProxyEngine = (*SingBoxEngine)(nil)
 
 // NewSingBoxEngine creates a new SingBoxEngine bound to a Shields Manager and StatsTracker.
 func NewSingBoxEngine(shieldMgr *shields.Manager, shieldStats *shields.StatsTracker) *SingBoxEngine {
+	lb := NewLogBuffer(300)
+	lb.Append("info", "core", "VPangN（唯鵬鵬）sing-box 引擎已初始化")
 	return &SingBoxEngine{
 		shieldMgr:   shieldMgr,
 		shieldStats: shieldStats,
 		xray:        NewXrayAdapter(),
 		tracker:     NewTelemetryTracker(shieldStats),
+		logs:        lb,
 	}
+}
+
+type singBoxLogWriter struct {
+	buf *LogBuffer
+}
+
+func (w *singBoxLogWriter) WriteMessage(level sbLog.Level, message string) {
+	if w.buf == nil {
+		return
+	}
+	lvl := "info"
+	switch level {
+	case sbLog.LevelFatal, sbLog.LevelPanic, sbLog.LevelError:
+		lvl = "error"
+	case sbLog.LevelWarn:
+		lvl = "warn"
+	case sbLog.LevelDebug, sbLog.LevelTrace:
+		lvl = "debug"
+	}
+	w.buf.Append(lvl, "sing-box", message)
+}
+
+// LogBuffer exposes the live core log ring buffer for API/WebSocket diagnostics.
+func (e *SingBoxEngine) LogBuffer() *LogBuffer {
+	return e.logs
+}
+
+// ActiveConnections returns currently active TCP/UDP connections tracked by the router.
+func (e *SingBoxEngine) ActiveConnections() []ActiveConnectionInfo {
+	e.mu.RLock()
+	tr := e.tracker
+	e.mu.RUnlock()
+	if tr == nil {
+		return []ActiveConnectionInfo{}
+	}
+	return tr.ActiveConnections()
 }
 
 func (e *SingBoxEngine) Name() string {
@@ -113,10 +153,12 @@ func (e *SingBoxEngine) Start(ctx context.Context, cfg *schema.VPangNConfig, opt
 		boxCtx = singService.ContextWith[adapter.PlatformInterface](boxCtx, opts.PlatformInterface)
 	}
 	instance, err := box.New(box.Options{
-		Context: boxCtx,
-		Options: sbOpts,
+		Context:           boxCtx,
+		Options:           sbOpts,
+		PlatformLogWriter: &singBoxLogWriter{buf: e.logs},
 	})
 	if err != nil {
+		e.logs.Append("error", "core", fmt.Sprintf("建立 sing-box 實例失敗: %v", err))
 		return fmt.Errorf("create sing-box instance: %w", err)
 	}
 
@@ -125,6 +167,7 @@ func (e *SingBoxEngine) Start(ctx context.Context, cfg *schema.VPangNConfig, opt
 
 	if err := instance.Start(); err != nil {
 		_ = instance.Close()
+		e.logs.Append("error", "core", fmt.Sprintf("啟動 sing-box 失敗: %v", err))
 		return fmt.Errorf("start sing-box instance: %w", err)
 	}
 
@@ -135,6 +178,8 @@ func (e *SingBoxEngine) Start(ctx context.Context, cfg *schema.VPangNConfig, opt
 	e.startedAt = time.Now()
 	e.running = true
 	e.startCount.Add(1)
+	e.logs.Append("info", "core", fmt.Sprintf("sing-box 核心已啟動（路由模式: %s，節點數: %d，訂閱數: %d）",
+		defaultString(clonedCfg.Meta.RoutingMode, schema.RoutingModeRule), len(clonedCfg.Nodes), len(clonedCfg.Subscriptions)))
 	return nil
 }
 
@@ -152,6 +197,7 @@ func (e *SingBoxEngine) Stop() error {
 		_ = e.xray.Stop()
 	}
 	e.running = false
+	e.logs.Append("info", "core", "sing-box 核心已停止")
 	return closeErr
 }
 
@@ -175,6 +221,7 @@ func (e *SingBoxEngine) ResetNetwork(reason string) error {
 	}
 	inst.Router().ResetNetwork()
 	inst.CloseIdleConnections()
+	e.logs.Append("info", "core", fmt.Sprintf("網路狀態重置完成（原因: %s）", reason))
 	return nil
 }
 
@@ -211,6 +258,7 @@ func (e *SingBoxEngine) SwitchGroupOutbound(groupTag, outboundTag string) error 
 			e.cfg.Meta.SelectedNodeID = outboundTag
 		}
 	}
+	e.logs.Append("info", "core", fmt.Sprintf("毫秒熱切換策略組 %s -> %s", groupTag, outboundTag))
 	return nil
 }
 
@@ -252,21 +300,25 @@ func (e *SingBoxEngine) Status() EngineStatus {
 	}
 	if e.cfg != nil {
 		st.ActiveMode = e.cfg.Meta.ActiveMode
+		st.RoutingMode = defaultString(e.cfg.Meta.RoutingMode, schema.RoutingModeRule)
 		st.ActiveGroup = e.cfg.Meta.SelectedGroup
 		st.TUNEnabled = e.cfg.Engine.TUN.Enabled
 		st.ShieldsLevel = e.cfg.Shields.Level
 		if e.cfg.Engine.MixedInbound.Enabled {
 			st.MixedListen = fmt.Sprintf("%s:%d", e.cfg.Engine.MixedInbound.Listen, e.cfg.Engine.MixedInbound.Port)
 		}
+	} else {
+		st.RoutingMode = schema.RoutingModeRule
 	}
 	if e.running {
 		st.StartedAt = e.startedAt.UTC().Format(time.RFC3339)
 		st.UptimeSec = int64(time.Since(e.startedAt).Seconds())
 		if sel, ok := st.GroupSelections[st.ActiveGroup]; ok {
 			st.SelectedOutbound = sel
+			st.ResolvedOutbound = resolveActiveLeafOutbound(sel, st.GroupSelections)
 		}
 		if e.cfg != nil {
-			st.SemanticState = e.cfg.SemanticState(true, st.SelectedOutbound)
+			st.SemanticState = e.cfg.SemanticState(true, st.ResolvedOutbound)
 		}
 	}
 	return st
@@ -294,68 +346,7 @@ func (e *SingBoxEngine) TrafficSnapshot() TrafficStats {
 
 // PingNodes concurrently measures TCP reachability latency to the selected nodes.
 func (e *SingBoxEngine) PingNodes(ctx context.Context, cfg *schema.VPangNConfig, nodeTags []string, timeout time.Duration) []NodePingResult {
-	if cfg == nil {
-		return nil
-	}
-	if timeout <= 0 {
-		timeout = 3 * time.Second
-	}
-
-	tagFilter := make(map[string]bool, len(nodeTags))
-	for _, t := range nodeTags {
-		tagFilter[t] = true
-	}
-
-	var targets []schema.NodeConfig
-	for _, n := range cfg.Nodes {
-		if len(tagFilter) > 0 && !tagFilter[n.Tag] && !tagFilter[n.ID] {
-			continue
-		}
-		targets = append(targets, n)
-	}
-	if len(targets) == 0 {
-		return nil
-	}
-
-	results := make([]NodePingResult, len(targets))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 8)
-
-	for i, node := range targets {
-		wg.Add(1)
-		go func(idx int, n schema.NodeConfig) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			res := NodePingResult{
-				NodeID: n.ID,
-				Tag:    n.Tag,
-			}
-			dialCtx, cancel := context.WithTimeout(ctx, timeout)
-			defer cancel()
-
-			d := &net.Dialer{}
-			start := time.Now()
-			conn, err := d.DialContext(dialCtx, "tcp", net.JoinHostPort(n.Server, fmt.Sprintf("%d", n.Port)))
-			if err != nil {
-				res.Reachable = false
-				res.Error = err.Error()
-			} else {
-				_ = conn.Close()
-				rtt := time.Since(start)
-				ms := int(rtt.Milliseconds())
-				if ms == 0 {
-					ms = 1
-				}
-				res.Reachable = true
-				res.LatencyMs = ms
-			}
-			results[idx] = res
-		}(i, node)
-	}
-	wg.Wait()
-	return results
+	return e.TestNodes(ctx, cfg, nodeTags, "tcping", "", timeout)
 }
 
 // TestRuleMatch evaluates a URL / domain / IP against current Shields and Routing rules.

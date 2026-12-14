@@ -24,6 +24,7 @@ public sealed class CoreWebSocketClient : IAsyncDisposable
     public event Action<TrafficStats>? TrafficReceived;
     public event Action<BlockedEvent, ShieldsStatsSnapshot>? ShieldsPulseReceived;
     public event Action<NetworkRecoveryEventDto>? NetworkRecoveryReceived;
+    public event Action<LogEntryDto>? LogReceived;
 
     public CoreWebSocketClient(string baseHttpUrl, string authToken = "", string? pipeName = null)
     {
@@ -174,6 +175,10 @@ public sealed class CoreWebSocketClient : IAsyncDisposable
                 case "network_recovery":
                     var recovery = env.Data.Deserialize<NetworkRecoveryEventDto>(VPangNConstants.JsonOptions);
                     if (recovery is not null) NetworkRecoveryReceived?.Invoke(recovery);
+                    break;
+                case "log":
+                    var logEntry = env.Data.Deserialize<LogEntryDto>(VPangNConstants.JsonOptions);
+                    if (logEntry is not null) LogReceived?.Invoke(logEntry);
                     break;
             }
         }

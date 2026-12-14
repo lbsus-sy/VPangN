@@ -35,15 +35,27 @@ public partial class App : Application
         {
             if (dispatcherQueue.HasThreadAccess) action();
             else dispatcherQueue.TryEnqueue(() => action());
-        });
+        })
+        {
+            ManageWindowsSystemProxy = true
+        };
 
         ViewModel.ReconnectCoreRequested = ConnectCoreAsync;
 
+        var cmdArgs = Environment.GetCommandLineArgs();
+        bool startMinimized = cmdArgs.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+
         MainWin = new MainWindow();
-        MainWin.Activate();
+        if (!startMinimized)
+        {
+            MainWin.Activate();
+        }
+        else
+        {
+            MainWin.HideToTray();
+        }
 
         // Parse optional CLI flags for automated UI screenshot/demo verification (--page <tag>)
-        var cmdArgs = Environment.GetCommandLineArgs();
         string? initialPage = null;
         for (int i = 0; i < cmdArgs.Length - 1; i++)
         {
@@ -84,6 +96,10 @@ public partial class App : Application
     {
         try
         {
+            if (WindowsSystemProxy.IsAppliedByApp)
+            {
+                WindowsSystemProxy.Clear();
+            }
             var coord = _coordinator;
             if (coord is not null)
             {

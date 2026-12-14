@@ -77,9 +77,10 @@ public sealed partial class DashboardPage : Page
         SemanticPillText.Text = _vm.SemanticState switch
         {
             VPangNConstants.SemanticWarpProtected => "暖金保護 · Cloudflare WARP",
-            VPangNConstants.SemanticNodeAccelerated => $"電光加速 · {_vm.SelectedOutbound}",
+            VPangNConstants.SemanticNodeAccelerated => $"電光加速 · {_vm.ActiveOutboundDisplay}",
             _ => "靜謐待機 · 一鍵即連"
         };
+        ExitIpSummaryText.Text = _vm.ExitIpSummary;
 
         // Highlight active mode button
         var activeBg = new SolidColorBrush(Color.FromArgb(52, 14, 165, 233));
@@ -87,6 +88,12 @@ public sealed partial class DashboardPage : Page
         BtnModeWarp.Background = _vm.ActiveMode == VPangNConstants.ModeWarp ? new SolidColorBrush(Color.FromArgb(52, 245, 158, 11)) : clear;
         BtnModeCustom.Background = _vm.ActiveMode == VPangNConstants.ModeCustom ? activeBg : clear;
         BtnModeChain.Background = _vm.ActiveMode == VPangNConstants.ModeChainWarp || _vm.WarpChainEnabled ? activeBg : clear;
+
+        // Highlight active routing mode button
+        var routeActiveBg = new SolidColorBrush(Color.FromArgb(52, 16, 185, 129));
+        BtnRouteRule.Background = _vm.RoutingMode == VPangNConstants.RoutingModeRule ? routeActiveBg : clear;
+        BtnRouteGlobal.Background = _vm.RoutingMode == VPangNConstants.RoutingModeGlobal ? activeBg : clear;
+        BtnRouteDirect.Background = _vm.RoutingMode == VPangNConstants.RoutingModeDirect ? new SolidColorBrush(Color.FromArgb(52, 148, 163, 184)) : clear;
 
         _suppressSwitchEvent = true;
         ChainDetourSwitch.IsOn = _vm.WarpChainEnabled;
@@ -120,15 +127,16 @@ public sealed partial class DashboardPage : Page
     {
         if (_vm is null) return;
         QuickSwitchStrip.Children.Clear();
-        foreach (var target in _vm.QuickSwitchTargets.Take(8))
+        foreach (var target in _vm.QuickSwitchTargets.Take(12))
         {
             bool isSelected = string.Equals(_vm.SelectedOutbound, target, StringComparison.OrdinalIgnoreCase);
+            var label = VPangN.CoreClient.Services.Formatters.FormatOutboundLabel(target, _vm.Subscriptions);
             var btn = new Button
             {
                 Content = target == VPangNConstants.TagWarpBuiltin ? "⚡ 內建 WARP"
                         : target == VPangNConstants.TagWarpChain ? "🔗 節點+WARP 落地"
                         : target == VPangNConstants.TagDirect ? "🏠 本地直連"
-                        : target,
+                        : label,
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(14, 8, 14, 8),
                 Background = isSelected
@@ -187,5 +195,25 @@ public sealed partial class DashboardPage : Page
     private async void OnShieldsTierSelected(string level)
     {
         if (_vm is not null) await _vm.SetShieldsLevelAsync(level);
+    }
+
+    private async void OnRouteRuleClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is not null) await _vm.SetRoutingModeAsync(VPangNConstants.RoutingModeRule);
+    }
+
+    private async void OnRouteGlobalClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is not null) await _vm.SetRoutingModeAsync(VPangNConstants.RoutingModeGlobal);
+    }
+
+    private async void OnRouteDirectClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is not null) await _vm.SetRoutingModeAsync(VPangNConstants.RoutingModeDirect);
+    }
+
+    private async void OnCheckExitIpClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is not null) await _vm.CheckExitIPAsync();
     }
 }

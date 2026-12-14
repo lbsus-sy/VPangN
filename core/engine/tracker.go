@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"net"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,7 +32,23 @@ type TelemetryTracker struct {
 	upPerSec       int64
 	downPerSec     int64
 
+	connSeq   atomic.Int64
+	connsMu   sync.RWMutex
+	activeMap map[string]*trackedConn
+
 	shieldsStats *shields.StatsTracker
+}
+
+type trackedConn struct {
+	id          string
+	network     string
+	protocol    string
+	destination string
+	outbound    string
+	rule        string
+	startedAt   time.Time
+	upload      atomic.Int64
+	download    atomic.Int64
 }
 
 var _ adapter.ConnectionTracker = (*TelemetryTracker)(nil)
@@ -39,8 +57,76 @@ var _ adapter.ConnectionTracker = (*TelemetryTracker)(nil)
 func NewTelemetryTracker(shieldsStats *shields.StatsTracker) *TelemetryTracker {
 	return &TelemetryTracker{
 		lastSampleTime: time.Now(),
+		activeMap:      make(map[string]*trackedConn),
 		shieldsStats:   shieldsStats,
 	}
+}
+
+func (t *TelemetryTracker) registerConn(metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) *trackedConn {
+	id := fmt.Sprintf("c-%d", t.connSeq.Add(1))
+	dest := metadata.Domain
+	if dest == "" && metadata.Destination.IsFqdn() {
+		dest = metadata.Destination.Fqdn
+	}
+	if dest == "" {
+		dest = metadata.Destination.String()
+	} else if metadata.Destination.Port > 0 {
+		dest = fmt.Sprintf("%s:%d", dest, metadata.Destination.Port)
+	}
+	outTag := ""
+	if matchOutbound != nil {
+		outTag = matchOutbound.Tag()
+	}
+	ruleDesc := ""
+	if matchedRule != nil {
+		ruleDesc = matchedRule.String()
+	}
+	tc := &trackedConn{
+		id:          id,
+		network:     metadata.Network,
+		protocol:    metadata.Protocol,
+		destination: dest,
+		outbound:    outTag,
+		rule:        ruleDesc,
+		startedAt:   time.Now(),
+	}
+	t.connsMu.Lock()
+	t.activeMap[id] = tc
+	t.connsMu.Unlock()
+	return tc
+}
+
+func (t *TelemetryTracker) unregisterConn(id string) {
+	t.connsMu.Lock()
+	delete(t.activeMap, id)
+	t.connsMu.Unlock()
+}
+
+// ActiveConnections returns a point-in-time snapshot of live connections sorted newest-first.
+func (t *TelemetryTracker) ActiveConnections() []ActiveConnectionInfo {
+	t.connsMu.RLock()
+	out := make([]ActiveConnectionInfo, 0, len(t.activeMap))
+	for _, tc := range t.activeMap {
+		out = append(out, ActiveConnectionInfo{
+			ID:            tc.id,
+			Network:       tc.network,
+			Protocol:      tc.protocol,
+			Destination:   tc.destination,
+			Outbound:      tc.outbound,
+			Rule:          tc.rule,
+			UploadBytes:   tc.upload.Load(),
+			DownloadBytes: tc.download.Load(),
+			StartedAt:     tc.startedAt.UTC().Format("15:04:05"),
+		})
+	}
+	t.connsMu.RUnlock()
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].ID > out[j].ID
+	})
+	if len(out) > 100 {
+		out = out[:100]
+	}
+	return out
 }
 
 func (t *TelemetryTracker) RoutedConnection(
@@ -52,9 +138,11 @@ func (t *TelemetryTracker) RoutedConnection(
 ) net.Conn {
 	t.maybeRecordShieldBlock(metadata, matchedRule, matchOutbound)
 	t.activeConns.Add(1)
+	tc := t.registerConn(metadata, matchedRule, matchOutbound)
 	return &countedConn{
 		Conn:    conn,
 		tracker: t,
+		entry:   tc,
 	}
 }
 
@@ -67,9 +155,11 @@ func (t *TelemetryTracker) RoutedPacketConnection(
 ) N.PacketConn {
 	t.maybeRecordShieldBlock(metadata, matchedRule, matchOutbound)
 	t.activeConns.Add(1)
+	tc := t.registerConn(metadata, matchedRule, matchOutbound)
 	return &countedPacketConn{
 		PacketConn: conn,
 		tracker:    t,
+		entry:      tc,
 	}
 }
 
@@ -143,6 +233,7 @@ func (t *TelemetryTracker) Snapshot() TrafficStats {
 type countedConn struct {
 	net.Conn
 	tracker *TelemetryTracker
+	entry   *trackedConn
 	closed  atomic.Bool
 }
 
@@ -151,6 +242,9 @@ func (c *countedConn) Read(p []byte) (int, error) {
 	if n > 0 {
 		// Inbound read = client uploading data through proxy
 		c.tracker.uploadTotal.Add(int64(n))
+		if c.entry != nil {
+			c.entry.upload.Add(int64(n))
+		}
 	}
 	return n, err
 }
@@ -160,6 +254,9 @@ func (c *countedConn) Write(p []byte) (int, error) {
 	if n > 0 {
 		// Inbound write = proxy delivering downloaded bytes to client
 		c.tracker.downloadTotal.Add(int64(n))
+		if c.entry != nil {
+			c.entry.download.Add(int64(n))
+		}
 	}
 	return n, err
 }
@@ -167,6 +264,9 @@ func (c *countedConn) Write(p []byte) (int, error) {
 func (c *countedConn) Close() error {
 	if c.closed.CompareAndSwap(false, true) {
 		c.tracker.activeConns.Add(-1)
+		if c.entry != nil {
+			c.tracker.unregisterConn(c.entry.id)
+		}
 	}
 	return c.Conn.Close()
 }
@@ -178,13 +278,18 @@ func (c *countedConn) Upstream() any {
 type countedPacketConn struct {
 	N.PacketConn
 	tracker *TelemetryTracker
+	entry   *trackedConn
 	closed  atomic.Bool
 }
 
 func (c *countedPacketConn) ReadPacket(buffer *buf.Buffer) (M.Socksaddr, error) {
 	dest, err := c.PacketConn.ReadPacket(buffer)
 	if err == nil {
-		c.tracker.uploadTotal.Add(int64(buffer.Len()))
+		n := int64(buffer.Len())
+		c.tracker.uploadTotal.Add(n)
+		if c.entry != nil {
+			c.entry.upload.Add(n)
+		}
 	}
 	return dest, err
 }
@@ -194,6 +299,9 @@ func (c *countedPacketConn) WritePacket(buffer *buf.Buffer, destination M.Socksa
 	err := c.PacketConn.WritePacket(buffer, destination)
 	if err == nil && n > 0 {
 		c.tracker.downloadTotal.Add(int64(n))
+		if c.entry != nil {
+			c.entry.download.Add(int64(n))
+		}
 	}
 	return err
 }
@@ -201,6 +309,9 @@ func (c *countedPacketConn) WritePacket(buffer *buf.Buffer, destination M.Socksa
 func (c *countedPacketConn) Close() error {
 	if c.closed.CompareAndSwap(false, true) {
 		c.tracker.activeConns.Add(-1)
+		if c.entry != nil {
+			c.tracker.unregisterConn(c.entry.id)
+		}
 	}
 	return c.PacketConn.Close()
 }

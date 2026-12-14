@@ -194,8 +194,13 @@ func (c *VPangNCore) ConvertQuantumultXJSON(tag string, name string, content str
 	return c.dispatch(http.MethodPost, "/api/v1/rules/convert-qx", string(payload))
 }
 
-// PingNodesJSON runs concurrent TCP latency probes on all enabled nodes (or comma-separated tags).
+// PingNodesJSON runs concurrent TCPing latency probes on all enabled nodes (or comma-separated tags).
 func (c *VPangNCore) PingNodesJSON(tagsCSV string, timeoutMs int32) (string, error) {
+	return c.TestNodesJSON(tagsCSV, "", "tcping", "", timeoutMs)
+}
+
+// TestNodesJSON runs TCPing, Real Delay (end-to-end URLTest), or both on target nodes or a subscription.
+func (c *VPangNCore) TestNodesJSON(tagsCSV string, subscriptionID string, mode string, testURL string, timeoutMs int32) (string, error) {
 	var tags []string
 	for _, raw := range strings.Split(tagsCSV, ",") {
 		if t := strings.TrimSpace(raw); t != "" {
@@ -203,10 +208,96 @@ func (c *VPangNCore) PingNodesJSON(tagsCSV string, timeoutMs int32) (string, err
 		}
 	}
 	payload, _ := json.Marshal(map[string]any{
-		"tags":       tags,
-		"timeout_ms": timeoutMs,
+		"tags":            tags,
+		"subscription_id": subscriptionID,
+		"mode":            mode,
+		"test_url":        testURL,
+		"timeout_ms":      timeoutMs,
 	})
 	return c.dispatch(http.MethodPost, "/api/v1/nodes/ping", string(payload))
+}
+
+// SpeedTestNodesJSON measures real HTTP download throughput (MB/s) through target nodes or a subscription.
+func (c *VPangNCore) SpeedTestNodesJSON(tagsCSV string, subscriptionID string, testURL string, timeoutMs int32) (string, error) {
+	var tags []string
+	for _, raw := range strings.Split(tagsCSV, ",") {
+		if t := strings.TrimSpace(raw); t != "" {
+			tags = append(tags, t)
+		}
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"tags":            tags,
+		"subscription_id": subscriptionID,
+		"test_url":        testURL,
+		"timeout_ms":      timeoutMs,
+	})
+	return c.dispatch(http.MethodPost, "/api/v1/nodes/speedtest", string(payload))
+}
+
+// SortNodesJSON sorts nodes by real_delay | tcping | speed | name | region.
+func (c *VPangNCore) SortNodesJSON(by string, subscriptionID string) (string, error) {
+	payload, _ := json.Marshal(map[string]any{
+		"by":              by,
+		"subscription_id": subscriptionID,
+	})
+	return c.dispatch(http.MethodPost, "/api/v1/nodes/sort", string(payload))
+}
+
+// DeduplicateNodesJSON removes duplicate nodes from config.
+func (c *VPangNCore) DeduplicateNodesJSON() (string, error) {
+	return c.dispatch(http.MethodPost, "/api/v1/nodes/deduplicate", "{}")
+}
+
+// PruneDeadNodesJSON removes failed/timed-out nodes from config or a specific subscription.
+func (c *VPangNCore) PruneDeadNodesJSON(subscriptionID string) (string, error) {
+	payload, _ := json.Marshal(map[string]any{"subscription_id": subscriptionID})
+	return c.dispatch(http.MethodPost, "/api/v1/nodes/prune-dead", string(payload))
+}
+
+// ExportNodeURIJSON exports a node's share URI and Base64 PNG QR code.
+func (c *VPangNCore) ExportNodeURIJSON(idOrTag string) (string, error) {
+	return c.dispatch(http.MethodGet, "/api/v1/nodes/"+url.PathEscape(idOrTag)+"/uri", "")
+}
+
+// UpdateSubscriptionJSON refreshes a single subscription by ID.
+func (c *VPangNCore) UpdateSubscriptionJSON(subID string) (string, error) {
+	return c.dispatch(http.MethodPost, "/api/v1/subscriptions/"+url.PathEscape(subID)+"/update", "{}")
+}
+
+// UpdateAllSubscriptionsJSON refreshes all configured subscriptions.
+func (c *VPangNCore) UpdateAllSubscriptionsJSON() (string, error) {
+	return c.dispatch(http.MethodPost, "/api/v1/subscriptions/update-all", "{}")
+}
+
+// DeleteSubscriptionJSON deletes a subscription and all of its nodes.
+func (c *VPangNCore) DeleteSubscriptionJSON(subID string) (string, error) {
+	return c.dispatch(http.MethodDelete, "/api/v1/subscriptions/"+url.PathEscape(subID), "")
+}
+
+// SetRoutingModeJSON switches routing mode between rule | global | direct.
+func (c *VPangNCore) SetRoutingModeJSON(routingMode string) (string, error) {
+	payload, _ := json.Marshal(map[string]string{"routing_mode": routingMode})
+	return c.dispatch(http.MethodPut, "/api/v1/routing/mode", string(payload))
+}
+
+// CheckExitIPJSON verifies live exit IP, country, colo, and Cloudflare WARP status through the active proxy.
+func (c *VPangNCore) CheckExitIPJSON() (string, error) {
+	return c.dispatch(http.MethodGet, "/api/v1/system/ip-check", "")
+}
+
+// LogsJSON returns the latest core log entries.
+func (c *VPangNCore) LogsJSON(limit int32) (string, error) {
+	return c.dispatch(http.MethodGet, fmt.Sprintf("/api/v1/logs?limit=%d", limit), "")
+}
+
+// ClearLogsJSON clears the core log ring buffer.
+func (c *VPangNCore) ClearLogsJSON() (string, error) {
+	return c.dispatch(http.MethodDelete, "/api/v1/logs", "")
+}
+
+// ConnectionsJSON returns currently active TCP/UDP connections.
+func (c *VPangNCore) ConnectionsJSON() (string, error) {
+	return c.dispatch(http.MethodGet, "/api/v1/connections", "")
 }
 
 // RegisterWarpJSON registers or loads the encrypted local Cloudflare WARP WireGuard account.

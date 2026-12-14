@@ -14,6 +14,11 @@ const (
 	ModeChainWarp = "chain_warp"
 	ModeRule      = "rule"
 
+	// High-level routing modes (v2rayN / Hiddify style)
+	RoutingModeRule   = "rule"
+	RoutingModeGlobal = "global"
+	RoutingModeDirect = "direct"
+
 	// Core engines
 	CoreSingBox = "sing-box"
 	CoreXray    = "xray"
@@ -99,6 +104,7 @@ type MetaConfig struct {
 	ProfileID      string `json:"profile_id"`
 	Name           string `json:"name"`
 	ActiveMode     string `json:"active_mode"`
+	RoutingMode    string `json:"routing_mode,omitempty"` // rule | global | direct
 	SelectedGroup  string `json:"selected_group"`
 	SelectedNodeID string `json:"selected_node_id,omitempty"`
 	UpdatedAt      string `json:"updated_at"`
@@ -204,9 +210,11 @@ type NodeConfig struct {
 	SubscriptionID string              `json:"subscription_id,omitempty"`
 	Detour         string              `json:"detour,omitempty"`
 	EngineHint     string              `json:"engine_hint,omitempty"` // auto | sing-box | xray
-	Region         NodeRegion          `json:"region"`
-	LastLatencyMs  int                 `json:"last_latency_ms,omitempty"`
-	Auth           NodeAuthConfig      `json:"auth"`
+	Region          NodeRegion          `json:"region"`
+	LastLatencyMs   int                 `json:"last_latency_ms,omitempty"`
+	LastRealDelayMs int                 `json:"last_real_delay_ms,omitempty"`
+	LastSpeedMBps   float64             `json:"last_speed_mbps,omitempty"`
+	Auth            NodeAuthConfig      `json:"auth"`
 	Transport      NodeTransportConfig `json:"transport"`
 	TLS            NodeTLSConfig       `json:"tls"`
 	Multiplex      NodeMultiplexConfig `json:"multiplex"`
@@ -286,11 +294,20 @@ type SubscriptionConfig struct {
 	Name                string                   `json:"name"`
 	URL                 string                   `json:"url"`
 	UserAgent           string                   `json:"user_agent,omitempty"`
+	AutoGroupTag        string                   `json:"auto_group_tag,omitempty"`
 	AutoUpdate          bool                     `json:"auto_update"`
 	UpdateIntervalHours int                      `json:"update_interval_hours"`
 	LastUpdated         string                   `json:"last_updated,omitempty"`
 	NodeCount           int                      `json:"node_count"`
 	TrafficInfo         *SubscriptionTrafficInfo `json:"traffic_info,omitempty"`
+}
+
+// SubAutoGroupTag returns the deterministic sing-box urltest group tag for a subscription ID.
+func SubAutoGroupTag(subID string) string {
+	if len(subID) > 12 {
+		return "sub-auto-" + subID[:12]
+	}
+	return "sub-auto-" + subID
 }
 
 // SubscriptionTrafficInfo stores parsed Subscription-Userinfo quota stats.

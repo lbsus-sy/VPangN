@@ -79,6 +79,8 @@ public sealed partial class SettingsPage : Page
         SettingsWinTunSwitch.IsOn = _vm.IsTunEnabled;
         StrictDnsSwitch.IsOn = _vm.StrictRouteEnabled && _vm.PreventDnsLeakEnabled;
         LabsRewriteSwitch.IsOn = _vm.LabsHttpsRewriteEnabled;
+        CloseToTraySwitch.IsOn = _vm.CloseToTrayEnabled;
+        AutoStartSwitch.IsOn = _vm.AutoStartEnabled;
 
         BtnStartService.IsEnabled = _vm.WindowsServiceInstalled && !_vm.WindowsServiceRunning && !_vm.IsBusy;
         BtnStopService.IsEnabled = _vm.WindowsServiceRunning && !_vm.IsBusy;
@@ -163,6 +165,18 @@ public sealed partial class SettingsPage : Page
     private async void OnUninstallServiceClick(object sender, RoutedEventArgs e)
     {
         if (_vm is not null) await _vm.InvokeWindowsServiceActionAsync("uninstall");
+    }
+
+    private void OnCloseToTrayToggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing || _vm is null) return;
+        _vm.CloseToTrayEnabled = CloseToTraySwitch.IsOn;
+    }
+
+    private void OnAutoStartToggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing || _vm is null) return;
+        _vm.SetAutoStart(AutoStartSwitch.IsOn);
     }
 
     private async void OnRefreshSystemClick(object sender, RoutedEventArgs e)

@@ -27,14 +27,24 @@
                     <MenuFlyoutItem Text="開啟 VPangN（唯鵬鵬）" Click="OnTrayShowClick" />
                     <MenuFlyoutItem x:Name="TrayConnectItem" Text="一鍵連線（WARP）" Click="OnTrayToggleConnectClick" />
                     <MenuFlyoutSeparator />
-                    <MenuFlyoutSubItem x:Name="TrayNodesSubMenu" Text="快速熱切換出口" />
+                    <MenuFlyoutSubItem Text="路由模式">
+                        <MenuFlyoutItem Text="規則分流（預設）" Click="OnTrayRoutingRuleClick" />
+                        <MenuFlyoutItem Text="全域代理" Click="OnTrayRoutingGlobalClick" />
+                        <MenuFlyoutItem Text="直連模式" Click="OnTrayRoutingDirectClick" />
+                    </MenuFlyoutSubItem>
+                    <MenuFlyoutSubItem Text="系統代理模式">
+                        <MenuFlyoutItem Text="自動設定系統代理" Click="OnTraySysProxyOnClick" />
+                        <MenuFlyoutItem Text="清除系統代理" Click="OnTraySysProxyOffClick" />
+                        <MenuFlyoutItem Text="切換 WinTUN 全域通道" Click="OnTrayToggleTunClick" />
+                    </MenuFlyoutSubItem>
+                    <MenuFlyoutSubItem x:Name="TrayNodesSubMenu" Text="快速熱切換訂閱與節點" />
                     <MenuFlyoutSubItem Text="VPangN Shields 護盾">
                         <MenuFlyoutItem Text="關閉" Click="OnTrayShieldsOffClick" />
                         <MenuFlyoutItem Text="標準護盾（預設）" Click="OnTrayShieldsStandardClick" />
                         <MenuFlyoutItem Text="強力護盾" Click="OnTrayShieldsAggressiveClick" />
                     </MenuFlyoutSubItem>
                     <MenuFlyoutSeparator />
-                    <MenuFlyoutItem Text="結束 VPangN" Click="OnTrayExitClick" />
+                    <MenuFlyoutItem Text="退出 VPangN（唯鵬鵬）" Click="OnTrayExitClick" />
                 </MenuFlyout>
             </tb:TaskbarIcon.ContextFlyout>
         </tb:TaskbarIcon>
@@ -91,6 +101,11 @@
                 <NavigationViewItem Content="三層視覺編輯器" Tag="editor">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE70F;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="診斷與日誌" Tag="logs">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE756;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>

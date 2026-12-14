@@ -6,25 +6,39 @@ import io.vpangn.app.data.CoreBridgeInterface
 import io.vpangn.app.data.Formatters
 import io.vpangn.app.data.PerAppMode
 import io.vpangn.app.data.PerAppPolicy
+import io.vpangn.app.data.models.ActiveConnectionInfoDto
 import io.vpangn.app.data.models.BlockedEvent
 import io.vpangn.app.data.models.ConvertQxResponse
+import io.vpangn.app.data.models.DeleteSubscriptionResponse
 import io.vpangn.app.data.models.EngineStatus
+import io.vpangn.app.data.models.ExitIPCheckResult
+import io.vpangn.app.data.models.ExportNodeUriResponse
 import io.vpangn.app.data.models.HealthResponse
+import io.vpangn.app.data.models.ImportSubscriptionResponse
 import io.vpangn.app.data.models.ImportUriResponse
+import io.vpangn.app.data.models.LogEntryDto
 import io.vpangn.app.data.models.NetworkRecoveryEvent
 import io.vpangn.app.data.models.NodeConfig
+import io.vpangn.app.data.models.NodeCountActionResponse
+import io.vpangn.app.data.models.NodePingResult
 import io.vpangn.app.data.models.NodeRegion
+import io.vpangn.app.data.models.NodeSpeedResult
 import io.vpangn.app.data.models.ParsedQxSummary
 import io.vpangn.app.data.models.PingNodesResponse
 import io.vpangn.app.data.models.PolicyGroupConfig
 import io.vpangn.app.data.models.RouteRuleConfig
 import io.vpangn.app.data.models.RoutingConfig
+import io.vpangn.app.data.models.RoutingModeResponse
 import io.vpangn.app.data.models.RuleMatchResult
 import io.vpangn.app.data.models.RuleSetConfig
 import io.vpangn.app.data.models.SelectOutboundResponse
 import io.vpangn.app.data.models.ShieldsStatsSnapshot
+import io.vpangn.app.data.models.SpeedTestNodesResponse
 import io.vpangn.app.data.models.StatusEnvelope
+import io.vpangn.app.data.models.SubscriptionConfig
 import io.vpangn.app.data.models.TrafficStats
+import io.vpangn.app.data.models.UpdateAllSubscriptionsResponse
+import io.vpangn.app.data.models.UpdateSubscriptionResponse
 import io.vpangn.app.data.models.VPangNConfig
 import io.vpangn.app.data.models.VPangNConstants
 import io.vpangn.app.data.models.ValidationResult
@@ -103,13 +117,54 @@ private class FakeCoreBridge : CoreBridgeInterface {
         if (addToConfig) config = config.copy(nodes = config.nodes + node)
         return ImportUriResponse(count = 1, nodes = listOf(node))
     }
-    override suspend fun importSubscription(url: String, name: String, addToConfig: Boolean): String = "{}"
+    override suspend fun importSubscription(url: String, name: String, addToConfig: Boolean): ImportSubscriptionResponse {
+        val sub = SubscriptionConfig(id = "sub-1", name = name.ifBlank { "極速機場" }, url = url, autoGroupTag = "sub-auto-sub-1", nodeCount = 1)
+        val node = NodeConfig(id = "n-sub-1", tag = "🇯🇵 東京 01", type = "vless", server = "jp.example.com", port = 443, subscriptionId = "sub-1")
+        if (addToConfig) {
+            config = config.copy(subscriptions = listOf(sub), nodes = config.nodes + node)
+        }
+        return ImportSubscriptionResponse(subscription = sub, title = sub.name, nodes = listOf(node))
+    }
+    override suspend fun updateSubscription(subscriptionId: String): UpdateSubscriptionResponse =
+        UpdateSubscriptionResponse(subscription = config.subscriptions.firstOrNull { it.id == subscriptionId }, nodesCount = 1)
+    override suspend fun updateAllSubscriptions(): UpdateAllSubscriptionsResponse = UpdateAllSubscriptionsResponse(updated = config.subscriptions.size)
+    override suspend fun deleteSubscription(subscriptionId: String): DeleteSubscriptionResponse {
+        config = config.copy(
+            subscriptions = config.subscriptions.filterNot { it.id == subscriptionId },
+            nodes = config.nodes.filterNot { it.subscriptionId == subscriptionId }
+        )
+        return DeleteSubscriptionResponse(deleted = true, removedNodes = 1)
+    }
     override suspend fun convertQuantumultX(tag: String, name: String, content: String): ConvertQxResponse {
         val rs = RuleSetConfig(tag = tag, name = name, localSrsPath = "$tag.srs", ruleCount = 2)
         config = config.copy(routing = config.routing.copy(ruleSets = config.routing.ruleSets + rs))
         return ConvertQxResponse(ruleSet = rs, parsed = ParsedQxSummary(totalCount = 2))
     }
     override suspend fun pingNodes(tags: List<String>, timeoutMs: Int): PingNodesResponse = PingNodesResponse()
+    override suspend fun testNodes(
+        tags: List<String>,
+        subscriptionId: String,
+        mode: String,
+        testUrl: String,
+        timeoutMs: Int
+    ): PingNodesResponse {
+        config = config.copy(nodes = config.nodes.map { it.copy(lastLatencyMs = 42, lastRealDelayMs = 95) })
+        return PingNodesResponse(mode = mode, results = config.nodes.map { NodePingResult(tag = it.tag, mode = mode, latencyMs = 95, tcpingMs = 42, realDelayMs = 95, reachable = true) })
+    }
+    override suspend fun speedTestNodes(
+        tags: List<String>,
+        subscriptionId: String,
+        testUrl: String,
+        timeoutMs: Int
+    ): SpeedTestNodesResponse {
+        config = config.copy(nodes = config.nodes.map { it.copy(lastSpeedMBps = 18.5) })
+        return SpeedTestNodesResponse(results = config.nodes.map { NodeSpeedResult(nodeId = it.id, tag = it.tag, speedMBps = 18.5, bytesRead = 8388608, durationMs = 450, latencyMs = 80, reachable = true) })
+    }
+    override suspend fun sortNodes(by: String, subscriptionId: String): NodeCountActionResponse = NodeCountActionResponse(count = config.nodes.size, sorted = true)
+    override suspend fun deduplicateNodes(): NodeCountActionResponse = NodeCountActionResponse(removed = 0, remaining = config.nodes.size)
+    override suspend fun pruneDeadNodes(subscriptionId: String): NodeCountActionResponse = NodeCountActionResponse(removed = 0, remaining = config.nodes.size)
+    override suspend fun exportNodeUri(idOrTag: String): ExportNodeUriResponse =
+        ExportNodeUriResponse(nodeId = idOrTag, tag = "香港-01", uri = "vless://uuid@hk.example.com:443#HK", qrPngBase64 = "iVBORw0KGgo=")
     override suspend fun registerWarp(): WarpRegisterResponse =
         WarpRegisterResponse(true, "warp-1", "172.16.0.2", "162.159.192.1", 2408)
     override suspend fun scanWarpEndpoints(maxCandidates: Int, applyBest: Boolean): WarpScanResponse = WarpScanResponse()
@@ -118,6 +173,18 @@ private class FakeCoreBridge : CoreBridgeInterface {
         status = status.copy(shieldsLevel = level)
         return status
     }
+    override suspend fun setRoutingMode(routingMode: String): RoutingModeResponse {
+        config = config.copy(meta = config.meta.copy(routingMode = routingMode))
+        status = status.copy(routingMode = routingMode)
+        return RoutingModeResponse(routingMode = routingMode, status = status)
+    }
+    override suspend fun checkExitIP(): ExitIPCheckResult =
+        ExitIPCheckResult(viaProxy = true, exitIP = "104.28.1.1", countryCode = "HK", colo = "HKG", warpStatus = "on", latencyMs = 68)
+    override suspend fun getLogs(limit: Int): List<LogEntryDto> =
+        listOf(LogEntryDto(id = 1, timestamp = "18:00:00", level = "info", source = "core", message = "sing-box ready"))
+    override suspend fun clearLogs() {}
+    override suspend fun getConnections(): List<ActiveConnectionInfoDto> =
+        listOf(ActiveConnectionInfoDto(id = "c-1", network = "tcp", protocol = "tls", destination = "1.1.1.1:443", outbound = "warp-builtin"))
     override suspend fun testRuleMatch(input: String): RuleMatchResult =
         RuleMatchResult(true, "routing", "AI 分流", "route", VPangNConstants.TAG_AI_SERVICES, "香港-01", "Matched openai.com")
     override suspend fun setTun(enabled: Boolean, strictRoute: Boolean, preventDnsLeak: Boolean): EngineStatus = status
@@ -341,5 +408,50 @@ class VPangNAndroidUnitTests {
         assertEquals(listOf("proxy-select", "warp-builtin", "direct"), parsed.groups.first().members)
         assertEquals(VPangNConstants.TAG_AI_SERVICES, parsed.routing.rules.first().target)
         assertEquals(listOf("openai.com"), parsed.routing.rules.first().match.domainSuffixes)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun v11Parity_SubscriptionGroupingRealDelaySpeedTestRoutingModeAndDiagnostics() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fakeCore = FakeCoreBridge()
+        val vm = VPangNViewModel(core = fakeCore, scope = TestScope(dispatcher))
+
+        vm.initialize()
+        advanceUntilIdle()
+
+        // Import subscription -> auto-creates SubscriptionConfig + AutoGroupTag + runs TCPing
+        vm.importSubscription("https://example.com/sub", "極速機場")
+        advanceUntilIdle()
+        assertEquals(1, vm.configState.value.config.subscriptions.size)
+        val sub = vm.configState.value.config.subscriptions.first()
+        assertEquals("sub-auto-sub-1", sub.resolvedAutoGroupTag)
+
+        // Real delay & download speed test
+        vm.testNodes(mode = "real", subscriptionId = sub.id)
+        advanceUntilIdle()
+        assertEquals(95, vm.configState.value.config.nodes.first().lastRealDelayMs)
+
+        vm.speedTestNodes(subscriptionId = sub.id)
+        advanceUntilIdle()
+        assertEquals(18.5, vm.configState.value.config.nodes.first().lastSpeedMBps, 0.01)
+
+        // Routing mode switch + Exit IP + Logs + Connections + QR Share
+        vm.setRoutingMode(VPangNConstants.ROUTING_MODE_GLOBAL)
+        advanceUntilIdle()
+        assertEquals(VPangNConstants.ROUTING_MODE_GLOBAL, vm.configState.value.config.meta.routingMode)
+
+        vm.checkExitIP()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.exitIpSummary.contains("WARP ON"))
+
+        vm.refreshDiagnostics()
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.logs.size)
+        assertEquals(1, vm.uiState.value.activeConnections.size)
+
+        vm.requestShareNode("n-sub-1")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.shareNodePreview?.uri?.startsWith("vless://") == true)
     }
 }

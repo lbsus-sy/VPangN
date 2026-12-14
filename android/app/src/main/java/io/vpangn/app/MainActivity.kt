@@ -23,14 +23,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -41,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +63,7 @@ import io.vpangn.app.data.models.VPangNConstants
 import io.vpangn.app.ui.screens.DashboardScreen
 import io.vpangn.app.ui.screens.EditorScreen
 import io.vpangn.app.ui.screens.GroupsAndShieldsScreen
+import io.vpangn.app.ui.screens.LogsDiagnosticsScreen
 import io.vpangn.app.ui.screens.NodesScreen
 import io.vpangn.app.ui.screens.PerAppAndSettingsScreen
 import io.vpangn.app.ui.theme.VPangNSemanticColors
@@ -125,6 +130,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             app.shieldsPulses.collectLatest { ev ->
                 viewModel.applyLiveShieldsPulse(ev, app.liveNotificationState.value.shieldsStats)
+            }
+        }
+        lifecycleScope.launch {
+            app.coreLogs.collectLatest { logEntry ->
+                viewModel.applyLiveLog(logEntry)
             }
         }
 
@@ -197,6 +207,7 @@ private fun VPangNMainScaffold(
     viewModel: VPangNViewModel
 ) {
     var selectedNav by remember { mutableIntStateOf(0) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     val destinations = remember {
         listOf(
             NavDest("儀表板", Icons.Rounded.Dashboard),
@@ -210,6 +221,13 @@ private fun VPangNMainScaffold(
     Scaffold(
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    if (showDiagnostics) {
+                        IconButton(onClick = { showDiagnostics = false }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
+                        }
+                    }
+                },
                 title = {
                     Column {
                         Text(
@@ -223,6 +241,15 @@ private fun VPangNMainScaffold(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                },
+                actions = {
+                    IconButton(onClick = { showDiagnostics = !showDiagnostics }) {
+                        Icon(
+                            Icons.Rounded.Terminal,
+                            contentDescription = "診斷與日誌",
+                            tint = if (showDiagnostics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             )
         },
@@ -230,8 +257,11 @@ private fun VPangNMainScaffold(
             NavigationBar {
                 destinations.forEachIndexed { index, dest ->
                     NavigationBarItem(
-                        selected = selectedNav == index,
-                        onClick = { selectedNav = index },
+                        selected = !showDiagnostics && selectedNav == index,
+                        onClick = {
+                            showDiagnostics = false
+                            selectedNav = index
+                        },
                         icon = { Icon(dest.icon, contentDescription = dest.label) },
                         label = { Text(dest.label) }
                     )
@@ -239,18 +269,26 @@ private fun VPangNMainScaffold(
             }
         }
     ) { innerPadding ->
-        AnimatedContent(
-            targetState = selectedNav,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "mainTabTransition",
-            modifier = Modifier.padding(innerPadding)
-        ) { tab ->
-            when (tab) {
-                0 -> DashboardScreen(uiState, configState, viewModel)
-                1 -> NodesScreen(uiState, configState, viewModel)
-                2 -> GroupsAndShieldsScreen(uiState, configState, viewModel)
-                3 -> EditorScreen(uiState, configState, viewModel)
-                else -> PerAppAndSettingsScreen(uiState, configState, viewModel)
+        if (showDiagnostics) {
+            LogsDiagnosticsScreen(
+                uiState = uiState,
+                viewModel = viewModel,
+                modifier = Modifier.padding(innerPadding)
+            )
+        } else {
+            AnimatedContent(
+                targetState = selectedNav,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "mainTabTransition",
+                modifier = Modifier.padding(innerPadding)
+            ) { tab ->
+                when (tab) {
+                    0 -> DashboardScreen(uiState, configState, viewModel)
+                    1 -> NodesScreen(uiState, configState, viewModel)
+                    2 -> GroupsAndShieldsScreen(uiState, configState, viewModel)
+                    3 -> EditorScreen(uiState, configState, viewModel)
+                    else -> PerAppAndSettingsScreen(uiState, configState, viewModel)
+                }
             }
         }
     }

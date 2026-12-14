@@ -134,6 +134,37 @@
                 </StackPanel>
             </Border>
 
+            <!-- Desktop UX: Close to Tray & Auto-Start -->
+            <Border Style="{StaticResource VpGlassCardStyle}">
+                <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="點擊關閉按鈕時縮小至系統匣（常駐背景不中斷連線）" FontSize="15" FontWeight="SemiBold" />
+                            <TextBlock Text="預設開啟；若要完整結束並還原系統代理，請於右下角系統匣圖示按右鍵選擇「退出 VPangN」" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="CloseToTraySwitch" Grid.Column="1" VerticalAlignment="Center" IsOn="True" OnContent="縮至系統匣" OffContent="直接結束" Toggled="OnCloseToTrayToggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource VpCardBorder}" />
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="Windows 開機自動啟動（背景靜默啟動至系統匣）" FontSize="15" FontWeight="SemiBold" />
+                            <TextBlock Text="登入 Windows 時自動於背景啟動 VPangN（唯鵬鵬）" Style="{StaticResource VpCaptionMutedStyle}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="AutoStartSwitch" Grid.Column="1" VerticalAlignment="Center" OnContent="已開啟" OffContent="已關閉" Toggled="OnAutoStartToggled" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <!-- Appearance & Mica Theme -->
             <Border Style="{StaticResource VpGlassCardStyle}">
                 <Grid ColumnSpacing="12">

@@ -4,20 +4,19 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Padding="28,20,28,28" Spacing="18" MaxWidth="1180">
+        <StackPanel Padding="28,20,28,28" Spacing="16" MaxWidth="1180">
 
             <!-- Header & Import Actions -->
             <Grid>
                 <StackPanel>
-                    <TextBlock Text="節點庫與內建 WARP" FontSize="24" FontWeight="Bold" />
-                    <TextBlock Text="支援剪貼簿 URI、遠端訂閱、批次測速、地區旗幟自動辨識與毫秒級熱切換" Style="{StaticResource VpCaptionMutedStyle}" />
+                    <TextBlock Text="訂閱與節點庫（內建 WARP）" FontSize="24" FontWeight="Bold" />
+                    <TextBlock Text="支援 Base64 / URI / Clash YAML / sing-box 訂閱分組、自動選最快節點、TCPing / 真連接延遲 / 真實測速與 QR 分享" Style="{StaticResource VpCaptionMutedStyle}" />
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button Content="從剪貼簿匯入" CornerRadius="10" Click="OnImportClipboardClick" />
-                    <Button Content="匯入訂閱連結" CornerRadius="10" Click="OnImportSubscriptionClick" />
-                    <Button Content="批次測速" CornerRadius="10" Click="OnBatchPingClick" />
-                    <Button Content="＋ 新增節點" Style="{StaticResource AccentButtonStyle}" CornerRadius="10" Click="OnAddNodeClick" />
+                    <Button Content="剪貼簿匯入" CornerRadius="10" Click="OnImportClipboardClick" />
+                    <Button Content="匯入訂閱連結" Style="{StaticResource AccentButtonStyle}" CornerRadius="10" Click="OnImportSubscriptionClick" />
+                    <Button Content="＋ 手動新增" CornerRadius="10" Click="OnAddNodeClick" />
                 </StackPanel>
             </Grid>
 
@@ -30,15 +29,15 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <Border Width="48" Height="48" CornerRadius="14" Background="#28F59E0B" VerticalAlignment="Center">
+                    <Border Width="46" Height="46" CornerRadius="14" Background="#28F59E0B" VerticalAlignment="Center">
                         <FontIcon Glyph="&#xE774;" FontSize="22" Foreground="#F59E0B" />
                     </Border>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="Cloudflare WARP 內建核心節點" FontSize="16" FontWeight="SemiBold" />
+                            <TextBlock Text="Cloudflare WARP 內建核心節點" FontSize="15" FontWeight="SemiBold" />
                             <Border CornerRadius="999" Padding="8,2" Background="#24F59E0B">
-                                <TextBlock Text="開箱即用 · 自動容災" FontSize="11" Foreground="#F59E0B" FontWeight="SemiBold" />
+                                <TextBlock Text="開箱即用 · 實連驗證" FontSize="11" Foreground="#F59E0B" FontWeight="SemiBold" />
                             </Border>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="16">
@@ -50,25 +49,91 @@
 
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Button Content="註冊 / 檢查金鑰" CornerRadius="10" Click="OnRegisterWarpClick" />
-                        <Button Content="掃描最快端點" CornerRadius="10" Click="OnScanWarpClick" />
-                        <Button Content="選用 WARP" Style="{StaticResource AccentButtonStyle}" CornerRadius="10" Click="OnSelectWarpClick" />
+                        <Button Content="實連掃描最快端點" CornerRadius="10" Click="OnScanWarpClick" />
+                        <Button Content="選用 WARP" CornerRadius="10" Click="OnSelectWarpClick" />
                     </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- Search & Filter Bar -->
-            <Grid ColumnSpacing="12">
+            <!-- Subscription Profile Tabs (Hiddify / v2rayN Grouping) -->
+            <StackPanel Spacing="10">
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="SubscriptionTabsPanel" Orientation="Horizontal" Spacing="8" Padding="0,0,0,4" />
+                </ScrollViewer>
+
+                <!-- Active Subscription Detail & Auto-Fastest Card -->
+                <Border x:Name="ActiveSubCard" Style="{StaticResource VpGlassCardStyle}" Visibility="Collapsed" Padding="18,14">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="3">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="ActiveSubNameText" Text="訂閱名稱" FontSize="16" FontWeight="Bold" />
+                                    <Border CornerRadius="999" Padding="8,2" Background="#240EA5E9">
+                                        <TextBlock x:Name="ActiveSubCountBadge" Text="0 節點" FontSize="11" Foreground="#0EA5E9" FontWeight="SemiBold" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock x:Name="ActiveSubMetaText" Text="自動選擇此訂閱內延遲最低的可用節點" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Button x:Name="BtnSelectSubAuto" Content="⚡ 連線此訂閱最快節點" Style="{StaticResource AccentButtonStyle}" CornerRadius="10" Click="OnSelectActiveSubAutoClick" />
+                                <Button Content="更新訂閱" CornerRadius="10" Click="OnUpdateActiveSubClick" />
+                                <Button Content="刪除訂閱" CornerRadius="10" Click="OnDeleteActiveSubClick" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid x:Name="ActiveSubTrafficRow" ColumnSpacing="12" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ProgressBar x:Name="ActiveSubQuotaBar" Grid.Column="0" Minimum="0" Maximum="100" Value="0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ActiveSubQuotaText" Grid.Column="1" Style="{StaticResource VpCaptionMutedStyle}" VerticalAlignment="Center" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- v2rayN Testing & Management Toolbar -->
+            <Grid ColumnSpacing="10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBox
                     x:Name="SearchBox"
-                    PlaceholderText="搜尋節點名稱、地區（如 HK / 日本 / US）或協議（VLESS / HY2）…"
+                    Grid.Column="0"
+                    PlaceholderText="搜尋節點名稱、地區（HK / 日本 / US）或協議（VLESS / HY2 / TUIC）…"
                     CornerRadius="10"
                     TextChanged="OnSearchTextChanged" />
-                <TextBlock x:Name="NodeCountLabel" Grid.Column="1" Text="0 個自訂節點" VerticalAlignment="Center" Style="{StaticResource VpCaptionMutedStyle}" />
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button x:Name="BtnTcping" Content="TCPing" CornerRadius="10" Click="OnTcpingClick" />
+                    <Button x:Name="BtnRealDelay" Content="真連接延遲" CornerRadius="10" Click="OnRealDelayClick" />
+                    <Button x:Name="BtnSpeedTest" Content="真實測速 (MB/s)" CornerRadius="10" Click="OnSpeedTestClick" />
+                    <Button Content="工具 ▾" CornerRadius="10">
+                        <Button.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Text="一次測 TCPing + 真連接延遲" Click="OnTestBothClick" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="按真連接延遲排序（最快在前）" Click="OnSortRealDelayClick" />
+                                <MenuFlyoutItem Text="按真實下載速度排序（最快在前）" Click="OnSortSpeedClick" />
+                                <MenuFlyoutItem Text="按 TCPing 排序" Click="OnSortTcpingClick" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="去除重複節點" Click="OnDeduplicateClick" />
+                                <MenuFlyoutItem Text="移除無效 / 逾時節點" Click="OnPruneDeadClick" />
+                                <MenuFlyoutItem Text="更新全部訂閱" Click="OnUpdateAllSubsClick" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                    <TextBlock x:Name="NodeCountLabel" Text="0 個節點" VerticalAlignment="Center" Style="{StaticResource VpCaptionMutedStyle}" Margin="4,0,0,0" />
+                </StackPanel>
             </Grid>
+
+            <!-- Testing Progress Indicator -->
+            <ProgressBar x:Name="TestingProgressBar" IsIndeterminate="True" Visibility="Collapsed" />
 
             <!-- Custom Nodes List -->
             <StackPanel x:Name="NodesListPanel" Spacing="10" />
@@ -77,12 +142,12 @@
             <Border x:Name="EmptyStateCard" Style="{StaticResource VpGlassCardStyle}" Visibility="Collapsed">
                 <StackPanel Spacing="8" HorizontalAlignment="Center" Padding="12">
                     <FontIcon Glyph="&#xE896;" FontSize="30" Foreground="{ThemeResource VpMutedText}" HorizontalAlignment="Center" />
-                    <TextBlock Text="尚未匯入自訂節點" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                    <TextBlock Text="新手可直接一鍵使用上方內建 WARP；進階玩家可點擊「從剪貼簿匯入」貼上 VLESS / VMess / Trojan / SS / Hysteria2 / TUIC / WireGuard 連結。"
+                    <TextBlock Text="尚未匯入自訂節點或訂閱" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Text="點擊「匯入訂閱連結」貼上機場訂閱（自動支援 Base64 / Clash YAML / sing-box JSON），匯入後將自動建立訂閱分組與自動選最快節點，並支援每個節點 TCPing、真連接延遲與下載測速。"
                                Style="{StaticResource VpCaptionMutedStyle}"
                                TextWrapping="Wrap"
                                TextAlignment="Center"
-                               MaxWidth="480" />
+                               MaxWidth="520" />
                 </StackPanel>
             </Border>
         </StackPanel>

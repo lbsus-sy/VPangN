@@ -27,9 +27,11 @@ public sealed class EngineStatus
     [JsonPropertyName("uptime_sec")] public long UptimeSec { get; set; }
     [JsonPropertyName("start_count")] public long StartCount { get; set; }
     [JsonPropertyName("active_mode")] public string ActiveMode { get; set; } = VPangNConstants.ModeWarp;
+    [JsonPropertyName("routing_mode")] public string RoutingMode { get; set; } = VPangNConstants.RoutingModeRule;
     [JsonPropertyName("semantic_state")] public string SemanticState { get; set; } = VPangNConstants.SemanticDisconnected;
     [JsonPropertyName("active_group")] public string ActiveGroup { get; set; } = VPangNConstants.TagProxySelect;
     [JsonPropertyName("selected_outbound")] public string SelectedOutbound { get; set; } = string.Empty;
+    [JsonPropertyName("resolved_outbound")] public string? ResolvedOutbound { get; set; }
     [JsonPropertyName("group_selections")] public Dictionary<string, string> GroupSelections { get; set; } = new();
     [JsonPropertyName("mixed_listen")] public string? MixedListen { get; set; }
     [JsonPropertyName("tun_enabled")] public bool TunEnabled { get; set; }
@@ -115,6 +117,8 @@ public sealed class ImportUriResponse
 
 public sealed class ImportSubscriptionResponse
 {
+    [JsonPropertyName("subscription")] public SubscriptionConfig? Subscription { get; set; }
+    [JsonPropertyName("title")] public string? Title { get; set; }
     [JsonPropertyName("nodes")] public List<NodeConfig> Nodes { get; set; } = [];
     [JsonPropertyName("traffic_info")] public SubscriptionTrafficInfo? TrafficInfo { get; set; }
     [JsonPropertyName("warnings")] public List<string>? Warnings { get; set; }
@@ -136,6 +140,7 @@ public sealed class ParsedRuleSetSummary
 
 public sealed class PingNodesResponse
 {
+    [JsonPropertyName("mode")] public string? Mode { get; set; }
     [JsonPropertyName("results")] public List<NodePingResult> Results { get; set; } = [];
 }
 
@@ -143,9 +148,114 @@ public sealed class NodePingResult
 {
     [JsonPropertyName("node_id")] public string? NodeId { get; set; }
     [JsonPropertyName("tag")] public string Tag { get; set; } = string.Empty;
+    [JsonPropertyName("mode")] public string? Mode { get; set; }
+    [JsonPropertyName("latency_ms")] public int LatencyMs { get; set; }
+    [JsonPropertyName("tcping_ms")] public int TCPingMs { get; set; }
+    [JsonPropertyName("real_delay_ms")] public int RealDelayMs { get; set; }
+    [JsonPropertyName("reachable")] public bool Reachable { get; set; }
+    [JsonPropertyName("error")] public string? Error { get; set; }
+}
+
+public sealed class NodeSpeedResult
+{
+    [JsonPropertyName("node_id")] public string? NodeId { get; set; }
+    [JsonPropertyName("tag")] public string Tag { get; set; } = string.Empty;
+    [JsonPropertyName("speed_mbps")] public double SpeedMBps { get; set; }
+    [JsonPropertyName("bytes_read")] public long BytesRead { get; set; }
+    [JsonPropertyName("duration_ms")] public long DurationMs { get; set; }
     [JsonPropertyName("latency_ms")] public int LatencyMs { get; set; }
     [JsonPropertyName("reachable")] public bool Reachable { get; set; }
     [JsonPropertyName("error")] public string? Error { get; set; }
+}
+
+public sealed class SpeedTestNodesResponse
+{
+    [JsonPropertyName("results")] public List<NodeSpeedResult> Results { get; set; } = [];
+}
+
+public sealed class ExitIPCheckResult
+{
+    [JsonPropertyName("via_proxy")] public bool ViaProxy { get; set; }
+    [JsonPropertyName("exit_ip")] public string? ExitIP { get; set; }
+    [JsonPropertyName("country_code")] public string? CountryCode { get; set; }
+    [JsonPropertyName("colo")] public string? Colo { get; set; }
+    [JsonPropertyName("warp_status")] public string? WarpStatus { get; set; }
+    [JsonPropertyName("latency_ms")] public int LatencyMs { get; set; }
+    [JsonPropertyName("active_outbound")] public string? ActiveOutbound { get; set; }
+    [JsonPropertyName("resolved_outbound")] public string? ResolvedOutbound { get; set; }
+    [JsonPropertyName("error")] public string? Error { get; set; }
+}
+
+public sealed class LogEntryDto
+{
+    [JsonPropertyName("id")] public long Id { get; set; }
+    [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
+    [JsonPropertyName("level")] public string Level { get; set; } = "info";
+    [JsonPropertyName("source")] public string Source { get; set; } = "core";
+    [JsonPropertyName("message")] public string Message { get; set; } = string.Empty;
+}
+
+public sealed class LogsResponse
+{
+    [JsonPropertyName("entries")] public List<LogEntryDto> Entries { get; set; } = [];
+}
+
+public sealed class ActiveConnectionInfoDto
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
+    [JsonPropertyName("network")] public string Network { get; set; } = string.Empty;
+    [JsonPropertyName("protocol")] public string? Protocol { get; set; }
+    [JsonPropertyName("destination")] public string Destination { get; set; } = string.Empty;
+    [JsonPropertyName("outbound")] public string Outbound { get; set; } = string.Empty;
+    [JsonPropertyName("rule")] public string? Rule { get; set; }
+    [JsonPropertyName("upload_bytes")] public long UploadBytes { get; set; }
+    [JsonPropertyName("download_bytes")] public long DownloadBytes { get; set; }
+    [JsonPropertyName("started_at")] public string StartedAt { get; set; } = string.Empty;
+}
+
+public sealed class ConnectionsResponse
+{
+    [JsonPropertyName("connections")] public List<ActiveConnectionInfoDto> Connections { get; set; } = [];
+}
+
+public sealed class ExportNodeUriResponse
+{
+    [JsonPropertyName("node_id")] public string NodeId { get; set; } = string.Empty;
+    [JsonPropertyName("tag")] public string Tag { get; set; } = string.Empty;
+    [JsonPropertyName("uri")] public string Uri { get; set; } = string.Empty;
+    [JsonPropertyName("qr_png_b64")] public string QrPngBase64 { get; set; } = string.Empty;
+}
+
+public sealed class RoutingModeResponse
+{
+    [JsonPropertyName("routing_mode")] public string RoutingMode { get; set; } = VPangNConstants.RoutingModeRule;
+    [JsonPropertyName("status")] public EngineStatus Status { get; set; } = new();
+}
+
+public sealed class NodeCountActionResponse
+{
+    [JsonPropertyName("removed")] public int Removed { get; set; }
+    [JsonPropertyName("remaining")] public int Remaining { get; set; }
+    [JsonPropertyName("count")] public int Count { get; set; }
+    [JsonPropertyName("sorted")] public bool Sorted { get; set; }
+}
+
+public sealed class UpdateSubscriptionResponse
+{
+    [JsonPropertyName("subscription")] public SubscriptionConfig? Subscription { get; set; }
+    [JsonPropertyName("nodes_count")] public int NodesCount { get; set; }
+    [JsonPropertyName("warnings")] public List<string>? Warnings { get; set; }
+}
+
+public sealed class DeleteSubscriptionResponse
+{
+    [JsonPropertyName("deleted")] public bool Deleted { get; set; }
+    [JsonPropertyName("removed_nodes")] public int RemovedNodes { get; set; }
+}
+
+public sealed class UpdateAllSubscriptionsResponse
+{
+    [JsonPropertyName("updated")] public int Updated { get; set; }
 }
 
 public sealed class WarpRegisterResponse

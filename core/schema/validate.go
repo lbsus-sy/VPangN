@@ -75,6 +75,15 @@ func Validate(cfg *VPangNConfig) ValidationResult {
 	}
 
 	validateSubscriptions(cfg.Subscriptions, &res)
+	for _, sub := range cfg.Subscriptions {
+		tag := sub.AutoGroupTag
+		if tag == "" && sub.ID != "" {
+			tag = SubAutoGroupTag(sub.ID)
+		}
+		if tag != "" {
+			knownTargets[tag] = true
+		}
+	}
 
 	groupTags := validateGroups(cfg.Groups, knownTargets, &res)
 	for tag := range groupTags {
@@ -97,6 +106,11 @@ func validateMeta(m *MetaConfig, res *ValidationResult) {
 	case ModeWarp, ModeCustom, ModeChainWarp, ModeRule:
 	default:
 		res.addError("meta.active_mode", "INVALID_ENUM", fmt.Sprintf("unsupported active_mode %q", m.ActiveMode))
+	}
+	switch m.RoutingMode {
+	case "", RoutingModeRule, RoutingModeGlobal, RoutingModeDirect:
+	default:
+		res.addError("meta.routing_mode", "INVALID_ENUM", fmt.Sprintf("unsupported routing_mode %q", m.RoutingMode))
 	}
 }
 

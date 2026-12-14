@@ -39,8 +39,17 @@ public static class Formatters
         };
     }
 
-    public static string FormatOutboundLabel(string tag)
+    public static string FormatOutboundLabel(string tag, IEnumerable<Models.SubscriptionConfig>? subscriptions = null)
     {
+        if (subscriptions is not null && tag.StartsWith("sub-auto-", StringComparison.OrdinalIgnoreCase))
+        {
+            var matched = subscriptions.FirstOrDefault(s =>
+                string.Equals(s.AutoGroupTag, tag, StringComparison.OrdinalIgnoreCase));
+            if (matched is not null)
+            {
+                return $"⚡ {matched.Name} (最快)";
+            }
+        }
         return tag switch
         {
             Models.VPangNConstants.TagWarpBuiltin => "內建 WARP",
@@ -50,5 +59,33 @@ public static class Formatters
             Models.VPangNConstants.TagReject => "攔截阻斷",
             _ => tag
         };
+    }
+
+    public static string FormatRoutingModeLabel(string mode) => mode switch
+    {
+        Models.VPangNConstants.RoutingModeGlobal => "全域代理",
+        Models.VPangNConstants.RoutingModeDirect => "直連模式",
+        _ => "規則分流"
+    };
+
+    public static string FormatSpeedMBps(double mbps)
+    {
+        if (mbps < 0) return "失敗";
+        if (mbps <= 0) return "";
+        return mbps >= 10 ? $"{mbps:0.0} MB/s" : $"{mbps:0.00} MB/s";
+    }
+
+    public static string FormatExpireUnix(long unixSec)
+    {
+        if (unixSec <= 0) return "長期有效";
+        try
+        {
+            var dt = DateTimeOffset.FromUnixTimeSeconds(unixSec).ToLocalTime();
+            return dt.ToString("yyyy-MM-dd");
+        }
+        catch
+        {
+            return "未知";
+        }
     }
 }
