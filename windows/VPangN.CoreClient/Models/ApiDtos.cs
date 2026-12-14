@@ -34,6 +34,7 @@ public sealed class EngineStatus
     [JsonPropertyName("resolved_outbound")] public string? ResolvedOutbound { get; set; }
     [JsonPropertyName("group_selections")] public Dictionary<string, string> GroupSelections { get; set; } = new();
     [JsonPropertyName("mixed_listen")] public string? MixedListen { get; set; }
+    [JsonPropertyName("set_system_proxy")] public bool? SetSystemProxy { get; set; }
     [JsonPropertyName("tun_enabled")] public bool TunEnabled { get; set; }
     [JsonPropertyName("shields_level")] public string ShieldsLevel { get; set; } = VPangNConstants.ShieldsStandard;
     [JsonPropertyName("xray_bridge_active")] public bool XrayBridgeActive { get; set; }

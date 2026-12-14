@@ -328,6 +328,7 @@ func (e *SingBoxEngine) Status() EngineStatus {
 		st.RoutingMode = defaultString(e.cfg.Meta.RoutingMode, schema.RoutingModeRule)
 		st.ActiveGroup = e.cfg.Meta.SelectedGroup
 		st.TUNEnabled = e.cfg.Engine.TUN.Enabled
+		st.SetSystemProxy = e.cfg.Engine.MixedInbound.SetSystemProxy
 		st.ShieldsLevel = e.cfg.Shields.Level
 		if e.cfg.Engine.MixedInbound.Enabled {
 			st.MixedListen = fmt.Sprintf("%s:%d", e.cfg.Engine.MixedInbound.Listen, e.cfg.Engine.MixedInbound.Port)

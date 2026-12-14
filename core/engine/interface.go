@@ -31,6 +31,7 @@ type EngineStatus struct {
 	ResolvedOutbound string            `json:"resolved_outbound,omitempty"`
 	GroupSelections  map[string]string `json:"group_selections"`
 	MixedListen      string            `json:"mixed_listen,omitempty"`
+	SetSystemProxy   bool              `json:"set_system_proxy"`
 	TUNEnabled       bool              `json:"tun_enabled"`
 	ShieldsLevel     string            `json:"shields_level"`
 	XrayBridgeActive bool              `json:"xray_bridge_active"`

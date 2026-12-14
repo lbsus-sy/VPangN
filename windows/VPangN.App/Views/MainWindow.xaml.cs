@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using CommunityToolkit.Mvvm.Input;
+using H.NotifyIcon;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,23 +16,64 @@ namespace VPangN.App.Views;
 
 public sealed partial class MainWindow : Window
 {
+    private const int SW_SHOW = 5;
+    private const int SW_RESTORE = 9;
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
     private bool _exiting;
     private bool _exitSequenceRunning;
     private string _lastTraySemanticState = string.Empty;
     private AppWindow? _appWindow;
+    private IntPtr _hwnd;
+    private System.Drawing.Icon? _currentTrayDrawingIcon;
 
-    public IRelayCommand ShowWindowCommand { get; }
+    // All System Tray menu commands (H.NotifyIcon PopupMenu mode invokes ICommand, NOT Click!)
+    public IRelayCommand TrayShowWindowCommand { get; }
+    public IRelayCommand TrayToggleConnectCommand { get; }
+    public IRelayCommand TrayRoutingRuleCommand { get; }
+    public IRelayCommand TrayRoutingGlobalCommand { get; }
+    public IRelayCommand TrayRoutingDirectCommand { get; }
+    public IRelayCommand TraySysProxyOnCommand { get; }
+    public IRelayCommand TraySysProxyOffCommand { get; }
+    public IRelayCommand TrayToggleTunCommand { get; }
+    public IRelayCommand TrayShieldsOffCommand { get; }
+    public IRelayCommand TrayShieldsStandardCommand { get; }
+    public IRelayCommand TrayShieldsAggressiveCommand { get; }
+    public IRelayCommand TrayExitCommand { get; }
 
     public MainWindow()
     {
-        ShowWindowCommand = new RelayCommand(RestoreWindow);
+        TrayShowWindowCommand = new RelayCommand(RestoreWindowFromAnyThread);
+        TrayToggleConnectCommand = new RelayCommand(() => EnqueueAsync(() => App.ViewModel.ToggleConnectionAsync()));
+        TrayRoutingRuleCommand = new RelayCommand(() => EnqueueAsync(() => App.ViewModel.SetRoutingModeAsync(VPangNConstants.RoutingModeRule)));
+        TrayRoutingGlobalCommand = new RelayCommand(() => EnqueueAsync(() => App.ViewModel.SetRoutingModeAsync(VPangNConstants.RoutingModeGlobal)));
+        TrayRoutingDirectCommand = new RelayCommand(() => EnqueueAsync(() => App.ViewModel.SetRoutingModeAsync(VPangNConstants.RoutingModeDirect)));
+        TraySysProxyOnCommand = new RelayCommand(() => EnqueueAsync(() => App.ViewModel.SetSystemProxyAsync(true)));
+        TraySysProxyOffCommand = new RelayCommand(() => EnqueueAsync(() => App.ViewModel.SetSystemProxyAsync(false)));
+        TrayToggleTunCommand = new RelayCommand(() => EnqueueAsync(() => App.ViewModel.SetTunAsync(!App.ViewModel.IsTunEnabled)));
+        TrayShieldsOffCommand = new RelayCommand(() => EnqueueAsync(() => App.ViewModel.SetShieldsLevelAsync(VPangNConstants.ShieldsOff)));
+        TrayShieldsStandardCommand = new RelayCommand(() => EnqueueAsync(() => App.ViewModel.SetShieldsLevelAsync(VPangNConstants.ShieldsStandard)));
+        TrayShieldsAggressiveCommand = new RelayCommand(() => EnqueueAsync(() => App.ViewModel.SetShieldsLevelAsync(VPangNConstants.ShieldsAggressive)));
+        TrayExitCommand = new RelayCommand(() => EnqueueAsync(ExitApplicationGracefullyAsync));
+
         InitializeComponent();
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
 
         ConfigureWindowChrome();
-        ConfigureTrayIcon(VPangNConstants.SemanticDisconnected);
+        InitializeTrayIcon();
 
         var vm = App.ViewModel;
         vm.PropertyChanged += OnViewModelChanged;
@@ -43,10 +86,25 @@ public sealed partial class MainWindow : Window
         ContentFrame.Navigate(typeof(DashboardPage));
     }
 
+    private void EnqueueAsync(Func<Task> action)
+    {
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            try
+            {
+                await action();
+            }
+            catch (Exception ex)
+            {
+                App.ViewModel.LastError = ex.Message;
+            }
+        });
+    }
+
     private void ConfigureWindowChrome()
     {
-        var hwnd = WindowNative.GetWindowHandle(this);
-        var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
+        _hwnd = WindowNative.GetWindowHandle(this);
+        var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(_hwnd);
         _appWindow = AppWindow.GetFromWindowId(windowId);
         _appWindow.Resize(new SizeInt32(1240, 820));
 
@@ -57,7 +115,7 @@ public sealed partial class MainWindow : Window
             if (!_exiting && App.ViewModel.CloseToTrayEnabled)
             {
                 args.Cancel = true;
-                sender.Hide();
+                HideToTray();
             }
         };
 
@@ -68,9 +126,39 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void InitializeTrayIcon()
+    {
+        try
+        {
+            // Force-create the native Shell_NotifyIcon immediately so tray works even if launched minimized or hidden early
+            TrayIcon.ForceCreate(enablesEfficiencyMode: false);
+        }
+        catch { }
+        ConfigureTrayIcon(VPangNConstants.SemanticDisconnected);
+    }
+
     public void HideToTray()
     {
-        _appWindow?.Hide();
+        try
+        {
+            this.Hide(enableEfficiencyMode: false);
+        }
+        catch
+        {
+            _appWindow?.Hide();
+        }
+    }
+
+    public void RestoreWindowFromAnyThread()
+    {
+        if (DispatcherQueue.HasThreadAccess)
+        {
+            RestoreWindow();
+        }
+        else
+        {
+            DispatcherQueue.TryEnqueue(RestoreWindow);
+        }
     }
 
     public void DismissSplash()
@@ -152,14 +240,11 @@ public sealed partial class MainWindow : Window
 
     private void ConfigureTrayIcon(string semanticState)
     {
-        if (!string.Equals(_lastTraySemanticState, semanticState, StringComparison.Ordinal))
-        {
-            _lastTraySemanticState = semanticState;
-        }
-        else
+        if (string.Equals(_lastTraySemanticState, semanticState, StringComparison.Ordinal))
         {
             return;
         }
+        _lastTraySemanticState = semanticState;
 
         try
         {
@@ -170,14 +255,28 @@ public sealed partial class MainWindow : Window
                 _ => "tray-disconnected.ico"
             };
             var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", iconName);
+            if (!File.Exists(iconPath))
+            {
+                iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "vpangn.ico");
+            }
             if (File.Exists(iconPath))
             {
-                TrayIcon.IconSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(iconPath));
+                // Native System.Drawing.Icon -> Win32 HICON guarantees crisp tray rendering on Windows 10/11!
+                var nextIcon = new System.Drawing.Icon(iconPath);
+                TrayIcon.UpdateIcon(nextIcon);
+                _currentTrayDrawingIcon?.Dispose();
+                _currentTrayDrawingIcon = nextIcon;
             }
         }
         catch
         {
-            // Ignore tray icon refresh failure in headless sessions
+            // Fallback to ms-appx IconSource if native icon load fails
+            try
+            {
+                TrayIcon.IconSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(
+                    new Uri("ms-appx:///Assets/vpangn.ico"));
+            }
+            catch { }
         }
     }
 
@@ -186,11 +285,14 @@ public sealed partial class MainWindow : Window
         TrayNodesSubMenu.Items.Clear();
         foreach (var target in App.ViewModel.QuickSwitchTargets.Take(12))
         {
+            var capturedTarget = target;
             var mi = new MenuFlyoutItem
             {
-                Text = VPangN.CoreClient.Services.Formatters.FormatOutboundLabel(target, App.ViewModel.Subscriptions)
+                Text = VPangN.CoreClient.Services.Formatters.FormatOutboundLabel(capturedTarget, App.ViewModel.Subscriptions),
+                // MUST bind Command (not Click!) so H.NotifyIcon PopupMenu mode invokes it reliably!
+                Command = new RelayCommand(() =>
+                    EnqueueAsync(() => App.ViewModel.SelectGroupOutboundAsync(VPangNConstants.TagProxySelect, capturedTarget)))
             };
-            mi.Click += async (_, _) => await App.ViewModel.SelectGroupOutboundAsync(VPangNConstants.TagProxySelect, target);
             TrayNodesSubMenu.Items.Add(mi);
         }
     }
@@ -207,47 +309,29 @@ public sealed partial class MainWindow : Window
 
     private void RestoreWindow()
     {
-        _appWindow?.Show();
+        try
+        {
+            this.Show(disableEfficiencyMode: true);
+        }
+        catch
+        {
+            _appWindow?.Show();
+        }
+
+        if (_hwnd != IntPtr.Zero)
+        {
+            if (IsIconic(_hwnd))
+            {
+                ShowWindow(_hwnd, SW_RESTORE);
+            }
+            else
+            {
+                ShowWindow(_hwnd, SW_SHOW);
+            }
+            BringWindowToTop(_hwnd);
+            SetForegroundWindow(_hwnd);
+        }
         Activate();
-    }
-
-    private void OnTrayShowClick(object sender, RoutedEventArgs e) => RestoreWindow();
-
-    private async void OnTrayToggleConnectClick(object sender, RoutedEventArgs e)
-    {
-        await App.ViewModel.ToggleConnectionAsync();
-    }
-
-    private async void OnTrayRoutingRuleClick(object sender, RoutedEventArgs e)
-        => await App.ViewModel.SetRoutingModeAsync(VPangNConstants.RoutingModeRule);
-
-    private async void OnTrayRoutingGlobalClick(object sender, RoutedEventArgs e)
-        => await App.ViewModel.SetRoutingModeAsync(VPangNConstants.RoutingModeGlobal);
-
-    private async void OnTrayRoutingDirectClick(object sender, RoutedEventArgs e)
-        => await App.ViewModel.SetRoutingModeAsync(VPangNConstants.RoutingModeDirect);
-
-    private async void OnTraySysProxyOnClick(object sender, RoutedEventArgs e)
-        => await App.ViewModel.SetSystemProxyAsync(true);
-
-    private async void OnTraySysProxyOffClick(object sender, RoutedEventArgs e)
-        => await App.ViewModel.SetSystemProxyAsync(false);
-
-    private async void OnTrayToggleTunClick(object sender, RoutedEventArgs e)
-        => await App.ViewModel.SetTunAsync(!App.ViewModel.IsTunEnabled);
-
-    private async void OnTrayShieldsOffClick(object sender, RoutedEventArgs e)
-        => await App.ViewModel.SetShieldsLevelAsync(VPangNConstants.ShieldsOff);
-
-    private async void OnTrayShieldsStandardClick(object sender, RoutedEventArgs e)
-        => await App.ViewModel.SetShieldsLevelAsync(VPangNConstants.ShieldsStandard);
-
-    private async void OnTrayShieldsAggressiveClick(object sender, RoutedEventArgs e)
-        => await App.ViewModel.SetShieldsLevelAsync(VPangNConstants.ShieldsAggressive);
-
-    private async void OnTrayExitClick(object sender, RoutedEventArgs e)
-    {
-        await ExitApplicationGracefullyAsync();
     }
 
     public async Task ExitApplicationGracefullyAsync()
@@ -259,6 +343,7 @@ public sealed partial class MainWindow : Window
         bool disconnectOnExit = App.ViewModel.DisconnectOnExit;
         App.ViewModel.StopBackgroundLoops();
         try { TrayIcon.Dispose(); } catch { }
+        try { _currentTrayDrawingIcon?.Dispose(); _currentTrayDrawingIcon = null; } catch { }
 
         await Task.Run(() => App.ShutdownCore(disconnectOnExit));
 
@@ -278,6 +363,7 @@ public sealed partial class MainWindow : Window
         _exitSequenceRunning = true;
         App.ViewModel.StopBackgroundLoops();
         try { TrayIcon.Dispose(); } catch { }
+        try { _currentTrayDrawingIcon?.Dispose(); _currentTrayDrawingIcon = null; } catch { }
         App.ShutdownCore(App.ViewModel.DisconnectOnExit);
         try { Application.Current.Exit(); } catch { }
     }

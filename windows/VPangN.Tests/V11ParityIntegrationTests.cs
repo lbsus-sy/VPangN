@@ -68,7 +68,7 @@ public sealed class V11ParityIntegrationTests
             try
             {
                 Assert.True(vm.IsCoreReady);
-                Assert.Contains("1.3.0", vm.CoreVersion);
+                Assert.Contains("1.3.1", vm.CoreVersion);
                 Assert.True(vm.DisconnectOnExit);
 
                 // 0. Active Delay API returns clean structured response when disconnected
@@ -146,6 +146,25 @@ public sealed class V11ParityIntegrationTests
             proc.Stop();
             try { await subTask; } catch { }
             try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void WindowsSystemProxy_PerConnectionApi_AppliesToWinHttpAndClearsCleanly()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            Assert.True(WindowsSystemProxy.Apply("127.0.0.1:20808"));
+            Assert.True(WindowsSystemProxy.IsSystemProxyCurrentlyEnabled());
+            var effective = WindowsSystemProxy.GetEffectiveWinHttpProxy();
+            Assert.Equal("127.0.0.1:20808", effective);
+        }
+        finally
+        {
+            Assert.True(WindowsSystemProxy.Clear());
+            Assert.False(WindowsSystemProxy.IsSystemProxyCurrentlyEnabled());
+            Assert.True(string.IsNullOrEmpty(WindowsSystemProxy.GetEffectiveWinHttpProxy()));
         }
     }
 

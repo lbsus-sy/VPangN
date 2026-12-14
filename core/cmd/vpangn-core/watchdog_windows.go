@@ -60,13 +60,15 @@ func clearWindowsSystemProxyEmergency() {
 	_ = k.Close()
 
 	const (
-		internetOptionSettingsChanged = 39
-		internetOptionRefresh         = 37
+		internetOptionSettingsChanged      = 39
+		internetOptionRefresh              = 37
+		internetOptionProxySettingsChanged = 95
 	)
 	wininet := syscall.NewLazyDLL("wininet.dll")
 	proc := wininet.NewProc("InternetSetOptionW")
 	if proc.Find() == nil {
 		_, _, _ = proc.Call(0, internetOptionSettingsChanged, uintptr(unsafe.Pointer(nil)), 0)
+		_, _, _ = proc.Call(0, internetOptionProxySettingsChanged, uintptr(unsafe.Pointer(nil)), 0)
 		_, _, _ = proc.Call(0, internetOptionRefresh, uintptr(unsafe.Pointer(nil)), 0)
 	}
 }

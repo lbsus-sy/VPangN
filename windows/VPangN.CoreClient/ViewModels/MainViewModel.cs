@@ -1667,6 +1667,10 @@ public sealed partial class MainViewModel : ObservableObject
     {
         IsConnected = st.Running;
         IsTunEnabled = st.TunEnabled;
+        if (st.SetSystemProxy.HasValue)
+        {
+            SetSystemProxyEnabled = st.SetSystemProxy.Value;
+        }
         SemanticState = st.SemanticState;
         ActiveMode = string.IsNullOrEmpty(st.ActiveMode) ? ActiveMode : st.ActiveMode;
         RoutingMode = string.IsNullOrEmpty(st.RoutingMode) ? RoutingMode : st.RoutingMode;
@@ -1681,6 +1685,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (!string.IsNullOrEmpty(st.MixedListen)) MixedListenDisplay = st.MixedListen;
         LiveGroupSelections = st.GroupSelections ?? new();
 
+        SyncWindowsSystemProxy();
+
         var selLabel = Formatters.FormatOutboundLabel(SelectedOutbound, Subscriptions);
         ActiveOutboundDisplay = !string.IsNullOrEmpty(ResolvedOutbound) && !string.Equals(ResolvedOutbound, SelectedOutbound, StringComparison.Ordinal)
             ? $"{selLabel} → {Formatters.FormatOutboundLabel(ResolvedOutbound, Subscriptions)}"
@@ -1689,12 +1695,15 @@ public sealed partial class MainViewModel : ObservableObject
         StatusTitle = st.Running ? Formatters.FormatSemanticLabel(st.SemanticState, ActiveOutboundDisplay) : "未連線";
         var proxyNote = st.TunEnabled
             ? "WinTUN 全域通道"
-            : (SetSystemProxyEnabled ? $"系統代理 {MixedListenDisplay}" : $"本地代理 {MixedListenDisplay}");
+            : (SetSystemProxyEnabled
+                ? (ManageWindowsSystemProxy && OperatingSystem.IsWindows() && WindowsSystemProxy.IsSystemProxyCurrentlyEnabled()
+                    ? $"系統代理已生效 {MixedListenDisplay}"
+                    : $"系統代理 {MixedListenDisplay}")
+                : $"僅本地端口 {MixedListenDisplay}（未開系統代理）");
         StatusSubtitle = st.Running
             ? $"{Formatters.FormatRoutingModeLabel(RoutingMode)} · {proxyNote} · 運行 {UptimeDisplay}"
             : "點擊一鍵秒連，立即啟用內建 Cloudflare WARP 與系統級去廣告護盾";
 
-        SyncWindowsSystemProxy();
         GroupsStateChanged?.Invoke();
     }
 

@@ -8,7 +8,13 @@ namespace VPangN.App;
 
 public partial class App : Application
 {
+    private const string SingleInstanceMutexName = @"Local\VPangN_SingleInstance_Mutex";
+    private const string ShowWindowEventName = @"Local\VPangN_ShowWindow_Event";
+
+    private static Mutex? _singleInstanceMutex;
+    private static EventWaitHandle? _showWindowEvent;
     private static CoreConnectionCoordinator? _coordinator;
+    private static int _shutdownStarted;
 
     public static MainViewModel ViewModel { get; private set; } = null!;
     public static MainWindow? MainWin { get; private set; }
@@ -49,6 +55,28 @@ public partial class App : Application
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
+        var cmdArgs = Environment.GetCommandLineArgs();
+        bool allowMulti = cmdArgs.Any(a => string.Equals(a, "--allow-multi", StringComparison.OrdinalIgnoreCase));
+
+        // Enforce single instance so clicking VPangN icon while minimized to tray restores the existing window
+        // instead of launching a second conflicting instance!
+        if (!allowMulti)
+        {
+            _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool isFirstInstance);
+            if (!isFirstInstance)
+            {
+                try
+                {
+                    using var ev = EventWaitHandle.OpenExisting(ShowWindowEventName);
+                    ev.Set();
+                }
+                catch { }
+                Environment.Exit(0);
+                return;
+            }
+            StartShowWindowListener();
+        }
+
         var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         ViewModel = new MainViewModel(action =>
         {
@@ -61,7 +89,6 @@ public partial class App : Application
 
         ViewModel.ReconnectCoreRequested = ConnectCoreAsync;
 
-        var cmdArgs = Environment.GetCommandLineArgs();
         bool startMinimized = cmdArgs.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
 
         MainWin = new MainWindow();
@@ -89,6 +116,38 @@ public partial class App : Application
         }
     }
 
+    private static void StartShowWindowListener()
+    {
+        try
+        {
+            _showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowEventName);
+            var listenerThread = new Thread(() =>
+            {
+                while (_shutdownStarted == 0)
+                {
+                    try
+                    {
+                        if (_showWindowEvent.WaitOne())
+                        {
+                            if (_shutdownStarted != 0) break;
+                            MainWin?.RestoreWindowFromAnyThread();
+                        }
+                    }
+                    catch
+                    {
+                        break;
+                    }
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "VPangN-SingleInstance-Listener"
+            };
+            listenerThread.Start();
+        }
+        catch { }
+    }
+
     public static async Task ConnectCoreAsync(CancellationToken ct = default)
     {
         try
@@ -111,14 +170,13 @@ public partial class App : Application
         }
     }
 
-    private static int _shutdownStarted;
-
     public static void ShutdownCore(bool disconnectVpn = true)
     {
         if (Interlocked.Exchange(ref _shutdownStarted, 1) != 0)
         {
             return;
         }
+        try { _showWindowEvent?.Set(); } catch { }
         try
         {
             if (disconnectVpn && (ViewModel?.ManageWindowsSystemProxy ?? true))
@@ -132,5 +190,6 @@ public partial class App : Application
             }
         }
         catch { }
+        try { _singleInstanceMutex?.Dispose(); } catch { }
     }
 }

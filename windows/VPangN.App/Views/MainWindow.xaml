@@ -15,36 +15,39 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Native Windows System Tray Icon (H.NotifyIcon.WinUI) -->
+        <!-- Native Windows System Tray Icon (H.NotifyIcon.WinUI)
+             CRITICAL: ContextMenuMode="PopupMenu" invokes ONLY MenuFlyoutItem.Command (ICommand), NOT Click events! -->
         <tb:TaskbarIcon
             x:Name="TrayIcon"
             ToolTipText="VPangN（唯鵬鵬）· 未連線"
             ContextMenuMode="PopupMenu"
+            MenuActivation="RightClick"
             NoLeftClickDelay="True"
-            LeftClickCommand="{x:Bind ShowWindowCommand}">
+            LeftClickCommand="{x:Bind TrayShowWindowCommand}"
+            DoubleClickCommand="{x:Bind TrayShowWindowCommand}">
             <tb:TaskbarIcon.ContextFlyout>
                 <MenuFlyout x:Name="TrayMenuFlyout">
-                    <MenuFlyoutItem Text="開啟 VPangN（唯鵬鵬）" Click="OnTrayShowClick" />
-                    <MenuFlyoutItem x:Name="TrayConnectItem" Text="一鍵連線（WARP）" Click="OnTrayToggleConnectClick" />
+                    <MenuFlyoutItem Text="開啟 VPangN（唯鵬鵬）" Command="{x:Bind TrayShowWindowCommand}" />
+                    <MenuFlyoutItem x:Name="TrayConnectItem" Text="一鍵連線（WARP）" Command="{x:Bind TrayToggleConnectCommand}" />
                     <MenuFlyoutSeparator />
                     <MenuFlyoutSubItem Text="路由模式">
-                        <MenuFlyoutItem Text="規則分流（預設）" Click="OnTrayRoutingRuleClick" />
-                        <MenuFlyoutItem Text="全域代理" Click="OnTrayRoutingGlobalClick" />
-                        <MenuFlyoutItem Text="直連模式" Click="OnTrayRoutingDirectClick" />
+                        <MenuFlyoutItem Text="規則分流（預設）" Command="{x:Bind TrayRoutingRuleCommand}" />
+                        <MenuFlyoutItem Text="全域代理" Command="{x:Bind TrayRoutingGlobalCommand}" />
+                        <MenuFlyoutItem Text="直連模式" Command="{x:Bind TrayRoutingDirectCommand}" />
                     </MenuFlyoutSubItem>
                     <MenuFlyoutSubItem Text="系統代理模式">
-                        <MenuFlyoutItem Text="自動設定系統代理" Click="OnTraySysProxyOnClick" />
-                        <MenuFlyoutItem Text="清除系統代理" Click="OnTraySysProxyOffClick" />
-                        <MenuFlyoutItem Text="切換 WinTUN 全域通道" Click="OnTrayToggleTunClick" />
+                        <MenuFlyoutItem Text="自動設定系統代理" Command="{x:Bind TraySysProxyOnCommand}" />
+                        <MenuFlyoutItem Text="清除系統代理" Command="{x:Bind TraySysProxyOffCommand}" />
+                        <MenuFlyoutItem Text="切換 WinTUN 全域通道" Command="{x:Bind TrayToggleTunCommand}" />
                     </MenuFlyoutSubItem>
                     <MenuFlyoutSubItem x:Name="TrayNodesSubMenu" Text="快速熱切換訂閱與節點" />
                     <MenuFlyoutSubItem Text="VPangN Shields 護盾">
-                        <MenuFlyoutItem Text="關閉" Click="OnTrayShieldsOffClick" />
-                        <MenuFlyoutItem Text="標準護盾（預設）" Click="OnTrayShieldsStandardClick" />
-                        <MenuFlyoutItem Text="強力護盾" Click="OnTrayShieldsAggressiveClick" />
+                        <MenuFlyoutItem Text="關閉" Command="{x:Bind TrayShieldsOffCommand}" />
+                        <MenuFlyoutItem Text="標準護盾（預設）" Command="{x:Bind TrayShieldsStandardCommand}" />
+                        <MenuFlyoutItem Text="強力護盾" Command="{x:Bind TrayShieldsAggressiveCommand}" />
                     </MenuFlyoutSubItem>
                     <MenuFlyoutSeparator />
-                    <MenuFlyoutItem Text="退出 VPangN（唯鵬鵬）" Click="OnTrayExitClick" />
+                    <MenuFlyoutItem Text="退出 VPangN（唯鵬鵬）" Command="{x:Bind TrayExitCommand}" />
                 </MenuFlyout>
             </tb:TaskbarIcon.ContextFlyout>
         </tb:TaskbarIcon>

@@ -25,7 +25,7 @@ import (
 const (
 	ProductName    = "VPangN"
 	ProductSlogan  = "唯鵬鵬"
-	CoreAPIVersion = "1.3.0"
+	CoreAPIVersion = "1.3.1"
 )
 
 // ServerOptions configures VPangN's local HTTP REST + WebSocket control server.
