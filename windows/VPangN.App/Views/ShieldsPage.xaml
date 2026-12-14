@@ -1,0 +1,91 @@
+<Page
+    x:Class="VPangN.App.Views.ShieldsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="28,20,28,28" Spacing="18" MaxWidth="1180">
+            <StackPanel>
+                <TextBlock Text="VPangN Shields 系統級去廣告護盾" FontSize="24" FontWeight="Bold" />
+                <TextBlock Text="在 DNS 與 Route 層自動編譯 AdGuard DNS / OISD / EasyList 二進位 .srs，並同步阻斷廣告域名 QUIC (UDP/443)" Style="{StaticResource VpCaptionMutedStyle}" />
+            </StackPanel>
+
+            <!-- Three-Tier Selection Cards -->
+            <Grid ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Button x:Name="CardOff" Grid.Column="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="0" Background="Transparent" BorderThickness="0" Click="OnTierOff">
+                    <Border x:Name="BorderOff" Style="{StaticResource VpGlassCardStyle}">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="關閉護盾" FontSize="16" FontWeight="SemiBold" />
+                            <TextBlock Text="暫停系統級廣告與追蹤器過濾，所有流量僅依分流規則轉發" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </Button>
+
+                <Button x:Name="CardStandard" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="0" Background="Transparent" BorderThickness="0" Click="OnTierStandard">
+                    <Border x:Name="BorderStandard" Style="{StaticResource VpGlassCardStyle}">
+                        <StackPanel Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="標準護盾" FontSize="16" FontWeight="SemiBold" Foreground="#10B981" />
+                                <Border CornerRadius="999" Padding="8,2" Background="#2410B981">
+                                    <TextBlock Text="預設推薦" FontSize="11" Foreground="#10B981" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="啟用 AdGuard DNS + OISD Small，兼顧清爽無廣告與零誤殺相容性" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </Button>
+
+                <Button x:Name="CardAggressive" Grid.Column="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="0" Background="Transparent" BorderThickness="0" Click="OnTierAggressive">
+                    <Border x:Name="BorderAggressive" Style="{StaticResource VpGlassCardStyle}">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="強力護盾" FontSize="16" FontWeight="SemiBold" Foreground="#8B5CF6" />
+                            <TextBlock Text="完整掛載 AdGuard + OISD Big + EasyList，深度封鎖應用程式遙測與追蹤器" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </Button>
+            </Grid>
+
+            <!-- QUIC Anti-Bypass Toggle & Summary -->
+            <Border Style="{StaticResource VpGlassCardStyle}">
+                <Grid>
+                    <StackPanel VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Text="同步阻斷廣告域名 UDP/443（QUIC / HTTP3）" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Text="防止部分行動與桌面 App 透過 QUIC 協定繞過廣告規則攔截" Style="{StaticResource VpCaptionMutedStyle}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="QuicBlockSwitch" HorizontalAlignment="Right" OnContent="已啟用" OffContent="已停用" Toggled="OnQuicToggled" />
+                </Grid>
+            </Border>
+
+            <!-- Stats + Live Blocked Feed -->
+            <Grid ColumnSpacing="18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Style="{StaticResource VpGlassCardStyle}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="內建規則集 (.srs)" Style="{StaticResource VpSectionHeaderStyle}" />
+                        <StackPanel x:Name="RuleListsPanel" Spacing="8" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="1" Style="{StaticResource VpGlassCardStyle}">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <TextBlock Text="今日攔截戰績與即時動態" Style="{StaticResource VpSectionHeaderStyle}" />
+                            <TextBlock x:Name="StatsBadgeText" Text="0 次 · 0 B" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#10B981" />
+                        </Grid>
+                        <StackPanel x:Name="RecentFeedPanel" Spacing="6" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

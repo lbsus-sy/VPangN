@@ -1,0 +1,63 @@
+<UserControl
+    x:Class="VPangN.App.Controls.HeroConnectButton"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid Width="176" Height="176" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <!-- Concentric Outer Halo Ring -->
+        <Ellipse
+            x:Name="OuterHalo"
+            Width="172"
+            Height="172"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Opacity="0.22"
+            RenderTransformOrigin="0.5,0.5">
+            <Ellipse.RenderTransform>
+                <ScaleTransform x:Name="HaloScale" ScaleX="1" ScaleY="1" />
+            </Ellipse.RenderTransform>
+        </Ellipse>
+
+        <!-- Mid Ring -->
+        <Ellipse
+            x:Name="MidRing"
+            Width="152"
+            Height="152"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Opacity="0.32" />
+
+        <!-- Tactile Main Action Button -->
+        <Button
+            x:Name="PowerButton"
+            Width="132"
+            Height="132"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            CornerRadius="66"
+            Padding="0"
+            BorderThickness="2"
+            BorderBrush="#40FFFFFF"
+            Click="OnPowerButtonClick"
+            AutomationProperties.Name="一鍵連線按鈕">
+            <Grid>
+                <FontIcon
+                    x:Name="PowerGlyph"
+                    Glyph="&#xE7E8;"
+                    FontSize="44"
+                    Foreground="White"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+                <ProgressRing
+                    x:Name="BusyRing"
+                    Width="46"
+                    Height="46"
+                    IsActive="False"
+                    Visibility="Collapsed"
+                    Foreground="White"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+            </Grid>
+        </Button>
+    </Grid>
+</UserControl>

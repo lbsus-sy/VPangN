@@ -1,0 +1,633 @@
+{
+  "$id": "https://vpangn.local/schemas/vpangn-config-v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "VPangN（唯鵬鵬）統一代理、分流與隱私護盾設定檔規格",
+  "properties": {
+    "dns": {
+      "properties": {
+        "fakeip": {
+          "type": "object"
+        },
+        "final_server": {
+          "type": "string"
+        },
+        "independent_cache": {
+          "type": "boolean"
+        },
+        "prevent_leak": {
+          "type": "boolean"
+        },
+        "servers": {
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "engine": {
+      "properties": {
+        "clash_api": {
+          "properties": {
+            "external_controller": {
+              "type": "string"
+            },
+            "secret": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "control_api": {
+          "properties": {
+            "auth_token": {
+              "type": "string"
+            },
+            "ipc_pipe": {
+              "type": "string"
+            },
+            "listen": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "log_level": {
+          "default": "info",
+          "enum": [
+            "trace",
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ],
+          "type": "string"
+        },
+        "mixed_inbound": {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "listen": {
+              "type": "string"
+            },
+            "port": {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "set_system_proxy": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "primary_core": {
+          "default": "sing-box",
+          "enum": [
+            "sing-box",
+            "xray"
+          ],
+          "type": "string"
+        },
+        "tun": {
+          "properties": {
+            "auto_route": {
+              "type": "boolean"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "inet4_address": {
+              "type": "string"
+            },
+            "inet6_address": {
+              "type": "string"
+            },
+            "interface_name": {
+              "type": "string"
+            },
+            "mtu": {
+              "maximum": 65535,
+              "minimum": 576,
+              "type": "integer"
+            },
+            "sniff": {
+              "type": "boolean"
+            },
+            "stack": {
+              "enum": [
+                "system",
+                "gvisor",
+                "mixed"
+              ],
+              "type": "string"
+            },
+            "strict_route": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "xray_bridge": {
+          "properties": {
+            "binary_path": {
+              "type": "string"
+            },
+            "enabled": {
+              "default": false,
+              "type": "boolean"
+            },
+            "local_socks_port": {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "routed_transports": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "groups": {
+      "items": {
+        "properties": {
+          "builtin_preset": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "interval_sec": {
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "tolerance_ms": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "selector",
+              "urltest",
+              "fallback"
+            ],
+            "type": "string"
+          },
+          "urltest_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "name",
+          "type",
+          "members"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "labs": {
+      "properties": {
+        "https_rewrite": {
+          "properties": {
+            "ca_cert_path": {
+              "type": "string"
+            },
+            "enabled": {
+              "default": false,
+              "type": "boolean"
+            },
+            "rules": {
+              "type": "array"
+            },
+            "target_domains": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "meta": {
+      "properties": {
+        "active_mode": {
+          "default": "warp",
+          "enum": [
+            "warp",
+            "custom",
+            "chain_warp",
+            "rule"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "profile_id": {
+          "type": "string"
+        },
+        "selected_group": {
+          "default": "proxy-select",
+          "type": "string"
+        },
+        "selected_node_id": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "active_mode"
+      ],
+      "type": "object"
+    },
+    "nodes": {
+      "items": {
+        "properties": {
+          "detour": {
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "type": "boolean"
+          },
+          "engine_hint": {
+            "enum": [
+              "auto",
+              "sing-box",
+              "xray"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "port": {
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "server": {
+            "type": "string"
+          },
+          "subscription_id": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "tls": {
+            "properties": {
+              "alpn": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "insecure": {
+                "type": "boolean"
+              },
+              "reality": {
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "public_key": {
+                    "type": "string"
+                  },
+                  "short_id": {
+                    "type": "string"
+                  },
+                  "spider_x": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "server_name": {
+                "type": "string"
+              },
+              "utls_fingerprint": {
+                "enum": [
+                  "",
+                  "chrome",
+                  "firefox",
+                  "safari",
+                  "ios",
+                  "android",
+                  "edge",
+                  "random",
+                  "randomized"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "transport": {
+            "properties": {
+              "host": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "service_name": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "",
+                  "tcp",
+                  "ws",
+                  "grpc",
+                  "httpupgrade",
+                  "h2",
+                  "xhttp"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": {
+            "enum": [
+              "vless",
+              "vmess",
+              "trojan",
+              "shadowsocks",
+              "hysteria2",
+              "tuic",
+              "wireguard"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tag",
+          "type",
+          "server",
+          "port"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "routing": {
+      "properties": {
+        "auto_detect_interface": {
+          "type": "boolean"
+        },
+        "default_domain_resolver": {
+          "type": "string"
+        },
+        "final_outbound": {
+          "type": "string"
+        },
+        "rule_sets": {
+          "type": "array"
+        },
+        "rules": {
+          "items": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "route",
+                  "warp",
+                  "direct",
+                  "reject",
+                  "hijack_dns"
+                ],
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "match": {
+                "type": "object"
+              },
+              "name": {
+                "type": "string"
+              },
+              "order": {
+                "type": "integer"
+              },
+              "target": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "action",
+              "match"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "final_outbound"
+      ],
+      "type": "object"
+    },
+    "schema_version": {
+      "default": "1.0.0",
+      "description": "Schema 語意版本號",
+      "type": "string"
+    },
+    "shields": {
+      "properties": {
+        "allowlist_domains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "block_quic_for_ads": {
+          "default": true,
+          "type": "boolean"
+        },
+        "blocklist_domains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "dns_reject_mode": {
+          "default": "nxdomain",
+          "enum": [
+            "nxdomain",
+            "refused",
+            "zero_ip"
+          ],
+          "type": "string"
+        },
+        "level": {
+          "default": "standard",
+          "enum": [
+            "off",
+            "standard",
+            "aggressive"
+          ],
+          "type": "string"
+        },
+        "lists": {
+          "type": "array"
+        },
+        "stats": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "level"
+      ],
+      "type": "object"
+    },
+    "subscriptions": {
+      "type": "array"
+    },
+    "warp": {
+      "properties": {
+        "account_ref": {
+          "type": "string"
+        },
+        "auto_register": {
+          "default": true,
+          "type": "boolean"
+        },
+        "chain_detour": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "type": "boolean"
+            },
+            "upstream_tag": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "endpoint": {
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "auto_scan": {
+              "type": "boolean"
+            },
+            "last_latency_ms": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "port": {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "preferred_cidrs": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "scan_interval_hours": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "failover": {
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean"
+            },
+            "health_check_url": {
+              "type": "string"
+            },
+            "interval_sec": {
+              "minimum": 10,
+              "type": "integer"
+            },
+            "tolerance_ms": {
+              "minimum": 10,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "ipv6": {
+          "default": false,
+          "type": "boolean"
+        },
+        "mtu": {
+          "default": 1280,
+          "maximum": 1500,
+          "minimum": 1200,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema_version",
+    "meta",
+    "engine",
+    "warp",
+    "nodes",
+    "groups",
+    "routing",
+    "shields",
+    "dns"
+  ],
+  "title": "VPangNConfig",
+  "type": "object"
+}

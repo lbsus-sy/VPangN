@@ -1,0 +1,188 @@
+<Page
+    x:Class="VPangN.App.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="28,20,28,28" Spacing="18" MaxWidth="980">
+            <TextBlock Text="設定與系統服務" FontSize="24" FontWeight="Bold" />
+
+            <!-- Phase 3: Windows Elevated Background Service & WinTUN Global Tunnel -->
+            <Border Style="{StaticResource VpGlassCardStyle}">
+                <StackPanel Spacing="16">
+                    <!-- Header -->
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="3">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE839;" FontSize="18" Foreground="#0EA5E9" />
+                                <TextBlock Text="Windows 背景系統服務與 WinTUN 全域通道" FontSize="16" FontWeight="SemiBold" />
+                            </StackPanel>
+                            <TextBlock Text="由提權系統服務（VPangNCoreService）接管 WinTUN 虛擬網卡與路由表，一般權限開啟介面即可一鍵秒連" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border x:Name="ServiceStatusBadge" Grid.Column="1" VerticalAlignment="Top" CornerRadius="999" Padding="12,5" Background="#24F59E0B">
+                            <TextBlock x:Name="ServiceStatusBadgeText" Text="尚未安裝（本機使用者模式）" FontSize="12" FontWeight="SemiBold" Foreground="#F59E0B" />
+                        </Border>
+                    </Grid>
+
+                    <!-- 3-Column Diagnostics Tiles -->
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Background="{ThemeResource VpSubtleSurface}" CornerRadius="12" Padding="14,12">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="本地通訊通道 (IPC)" Style="{StaticResource VpCaptionMutedStyle}" />
+                                <TextBlock x:Name="TransportLabel" Text="本機使用者模式 (HTTP)" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="PipePathLabel" Text="\\.\pipe\vpangn-core" FontFamily="Cascadia Code, Consolas" FontSize="11" Foreground="{ThemeResource VpMutedText}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="1" Background="{ThemeResource VpSubtleSurface}" CornerRadius="12" Padding="14,12">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="WinTUN 虛擬網卡引擎" Style="{StaticResource VpCaptionMutedStyle}" />
+                                <TextBlock x:Name="WintunDriverLabel" Text="sing-tun 內嵌驅動就緒" FontSize="14" FontWeight="SemiBold" Foreground="#10B981" />
+                                <TextBlock Text="記憶體直載 · 免外部 DLL 依賴" FontSize="11" Foreground="{ThemeResource VpMutedText}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="2" Background="{ThemeResource VpSubtleSurface}" CornerRadius="12" Padding="14,12">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="DNS 防洩漏審計" Style="{StaticResource VpCaptionMutedStyle}" />
+                                <TextBlock x:Name="DnsAuditBadgeLabel" Text="零洩漏保護就緒" FontSize="14" FontWeight="SemiBold" Foreground="#10B981" />
+                                <TextBlock x:Name="DnsAuditDetailLabel" Text="DoH 加密解析 · StrictRoute" FontSize="11" Foreground="{ThemeResource VpMutedText}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- WinTUN & DNS Guard Switches -->
+                    <Border Background="{ThemeResource VpSubtleSurface}" CornerRadius="12" Padding="16,12">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="啟用 WinTUN 全域通道（接管系統全部應用程式流量）" FontSize="14" FontWeight="SemiBold" />
+                                    <TextBlock Text="透過背景系統服務自動建立 vpangn-tun 介面；支援毫秒級不斷流熱切換節點" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="SettingsWinTunSwitch" Grid.Column="1" VerticalAlignment="Center" OnContent="已開啟" OffContent="已關閉" Toggled="OnWinTunToggled" />
+                            </Grid>
+
+                            <Border Height="1" Background="{ThemeResource VpCardBorder}" />
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="StrictRoute 嚴格路由與 DNS 防洩漏劫持" FontSize="14" FontWeight="SemiBold" />
+                                    <TextBlock Text="強制所有 UDP/TCP 53 查詢走加密 DoH 通道，杜絕 Windows 多網卡與 IPv6 DNS 洩漏" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="StrictDnsSwitch" Grid.Column="1" VerticalAlignment="Center" OnContent="保護中" OffContent="已停用" Toggled="OnStrictDnsToggled" />
+                            </Grid>
+
+                            <Border Height="1" Background="{ThemeResource VpCardBorder}" />
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="網路拓撲監控與斷網／休眠自動重連" FontSize="14" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="NetWatchSummaryLabel" Text="網路拓撲即時監控中（Wi-Fi / 乙太網切換與休眠喚醒自動恢復）" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button Grid.Column="1" VerticalAlignment="Center" Content="立即重設網路堆疊" CornerRadius="8" Click="OnResetNetworkClick" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Service Lifecycle Buttons (UAC Elevated) -->
+                    <StackPanel Spacing="8">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button x:Name="BtnInstallService" Content="安裝並啟動背景服務 (UAC)" Style="{StaticResource AccentButtonStyle}" CornerRadius="8" Click="OnInstallServiceClick" />
+                            <Button x:Name="BtnStartService" Content="啟動服務" CornerRadius="8" Click="OnStartServiceClick" />
+                            <Button x:Name="BtnStopService" Content="停止服務" CornerRadius="8" Click="OnStopServiceClick" />
+                            <Button x:Name="BtnUninstallService" Content="解除安裝服務" CornerRadius="8" Click="OnUninstallServiceClick" />
+                            <Button Content="重新整理狀態" CornerRadius="8" Click="OnRefreshSystemClick" />
+                        </StackPanel>
+                        <TextBlock Text="安全保護：Named Pipe 僅授權 LocalSystem、Administrators 與本機已驗證用戶（零 TCP 暴露），WARP 金鑰由 Windows DPAPI 本機加密保管。" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Appearance & Mica Theme -->
+            <Border Style="{StaticResource VpGlassCardStyle}">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Text="外觀主題（Fluent 2 · Mica 雲母材質）" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Text="預設自動跟隨 Windows 深淺色設定" Style="{StaticResource VpCaptionMutedStyle}" />
+                    </StackPanel>
+                    <ComboBox x:Name="ThemeCombo" Grid.Column="1" VerticalAlignment="Center" Width="180" SelectionChanged="OnThemeSelectionChanged">
+                        <ComboBoxItem Content="跟隨系統" Tag="Default" />
+                        <ComboBoxItem Content="深色模式" Tag="Dark" />
+                        <ComboBoxItem Content="淺色模式" Tag="Light" />
+                    </ComboBox>
+                </Grid>
+            </Border>
+
+            <!-- Labs: Optional HTTPS Rewrite (Disabled by Default) -->
+            <Border Style="{StaticResource VpGlassCardStyle}">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock Text="實驗室：輕量級指定域名 HTTPS 重寫（Rewrite）" FontSize="15" FontWeight="SemiBold" />
+                            <Border CornerRadius="999" Padding="8,2" Background="#2464748B">
+                                <TextBlock Text="預設關閉 · 不強制安裝憑證" FontSize="11" Foreground="{ThemeResource VpMutedText}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="僅為進階玩家預留之指定域名重寫擴充介面，一般日常連線與去廣告無需開啟" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="LabsRewriteSwitch" Grid.Column="1" VerticalAlignment="Center" IsOn="False" OnContent="已預覽開啟" OffContent="已關閉" Toggled="OnLabsRewriteToggled" />
+                </Grid>
+            </Border>
+
+            <!-- Brand About Card: VPangN · 唯鵬鵬 -->
+            <Border Style="{StaticResource VpGlassCardStyle}">
+                <Grid ColumnSpacing="20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Width="64" Height="64" CornerRadius="18" Background="{StaticResource BrandAccentGradient}">
+                        <TextBlock Text="V" FontSize="32" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+
+                    <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <TextBlock Text="VPangN" FontSize="22" FontWeight="Bold" />
+                            <Border CornerRadius="999" Padding="10,3" Background="#240EA5E9">
+                                <TextBlock Text="唯鵬鵬" FontSize="13" FontWeight="SemiBold" Foreground="#0EA5E9" CharacterSpacing="120" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="CoreVersionText" Text="Go 共享核心（sing-box）+ Windows 原生 WinUI 3" Style="{StaticResource VpCaptionMutedStyle}" />
+                        <TextBlock Text="極簡一鍵 WARP 秒連 · 毫秒級不斷流熱切換 · Quantumult X 分流相容 · VPangN Shields 系統級去廣告" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

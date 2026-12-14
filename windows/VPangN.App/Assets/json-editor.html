@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>VPangN JSON Schema Code Editor</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --gutter: #131c31;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --key: #38bdf8;
+    --str: #34d399;
+    --num: #fbbf24;
+    --bool: #c084fc;
+    --punct: #94a3b8;
+    --err-bg: rgba(239, 68, 68, 0.16);
+    --warn-bg: rgba(245, 158, 11, 0.14);
+    --ac-bg: #1e293b;
+    --ac-border: rgba(148, 163, 184, 0.25);
+    --ac-sel: rgba(14, 165, 233, 0.26);
+  }
+  body.light {
+    --bg: #f8fafc;
+    --gutter: #f1f5f9;
+    --text: #0f172a;
+    --muted: #64748b;
+    --key: #0369a1;
+    --str: #047857;
+    --num: #b45309;
+    --bool: #7e22ce;
+    --punct: #475569;
+    --err-bg: rgba(239, 68, 68, 0.12);
+    --warn-bg: rgba(245, 158, 11, 0.12);
+    --ac-bg: #ffffff;
+    --ac-border: rgba(15, 23, 42, 0.18);
+    --ac-sel: rgba(14, 165, 233, 0.18);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    overflow: hidden;
+  }
+  .shell {
+    display: flex; flex-direction: column; height: 100vh; width: 100vw;
+  }
+  .editor-wrap {
+    position: relative; flex: 1; display: flex; overflow: hidden;
+  }
+  .gutter {
+    width: 52px; padding: 12px 8px 12px 0; text-align: right;
+    background: var(--gutter); color: var(--muted);
+    font-size: 13px; line-height: 20px; user-select: none;
+    overflow: hidden; border-right: 1px solid rgba(148,163,184,0.14);
+  }
+  .gutter-line { height: 20px; padding-right: 6px; }
+  .gutter-line.has-err { color: #f87171; font-weight: 700; }
+  .gutter-line.has-warn { color: #fbbf24; font-weight: 700; }
+  .stage {
+    position: relative; flex: 1; overflow: hidden;
+  }
+  .highlight-layer, .input-layer {
+    position: absolute; inset: 0; margin: 0; padding: 12px 16px;
+    font: 13px/20px "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    white-space: pre; tab-size: 2; overflow: auto;
+    border: 0; outline: none; background: transparent;
+  }
+  .highlight-layer { pointer-events: none; z-index: 1; }
+  .input-layer {
+    z-index: 2; color: transparent; caret-color: var(--text);
+    resize: none;
+  }
+  .line-row { min-height: 20px; }
+  .line-row.line-err {
+    background: var(--err-bg);
+    text-decoration: wavy underline #ef4444;
+    text-underline-offset: 3px;
+  }
+  .line-row.line-warn {
+    background: var(--warn-bg);
+    text-decoration: wavy underline #f59e0b;
+    text-underline-offset: 3px;
+  }
+  .tok-key { color: var(--key); }
+  .tok-str { color: var(--str); }
+  .tok-num { color: var(--num); }
+  .tok-bool { color: var(--bool); }
+  .tok-punct { color: var(--punct); }
+  .diag-bar {
+    height: 30px; padding: 0 12px; display: flex; align-items: center; gap: 12px;
+    font-size: 12px; background: var(--gutter);
+    border-top: 1px solid rgba(148,163,184,0.16); color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .diag-err { color: #f87171; }
+  .diag-ok { color: #34d399; }
+  .autocomplete {
+    position: absolute; z-index: 20; display: none; min-width: 240px; max-height: 210px;
+    overflow-y: auto; background: var(--ac-bg); border: 1px solid var(--ac-border);
+    border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,0.35); padding: 4px;
+  }
+  .ac-item {
+    padding: 5px 10px; border-radius: 6px; cursor: pointer;
+    display: flex; justify-content: space-between; gap: 12px; font-size: 12px;
+  }
+  .ac-item.active, .ac-item:hover { background: var(--ac-sel); }
+  .ac-kind { color: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="editor-wrap">
+    <div class="gutter" id="gutter"></div>
+    <div class="stage">
+      <div class="highlight-layer" id="hl"></div>
+      <textarea class="input-layer" id="ta" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+      <div class="autocomplete" id="ac"></div>
+    </div>
+  </div>
+  <div class="diag-bar" id="diagBar">
+    <span class="diag-ok">JSON Schema 已載入 · 按 Ctrl+Space 觸發自動補全</span>
+  </div>
+</div>
+
+<script>
+const ta = document.getElementById('ta');
+const hl = document.getElementById('hl');
+const gutter = document.getElementById('gutter');
+const diagBar = document.getElementById('diagBar');
+const ac = document.getElementById('ac');
+
+let diagnostics = [];
+let schemaWords = [
+  { label: 'schema_version', kind: 'key' },
+  { label: 'active_mode', kind: 'key' },
+  { label: 'warp', kind: 'enum' },
+  { label: 'custom', kind: 'enum' },
+  { label: 'chain_warp', kind: 'enum' },
+  { label: 'rule', kind: 'enum' },
+  { label: 'sing-box', kind: 'enum' },
+  { label: 'xray', kind: 'enum' },
+  { label: 'standard', kind: 'enum' },
+  { label: 'aggressive', kind: 'enum' },
+  { label: 'off', kind: 'enum' },
+  { label: 'vless', kind: 'enum' },
+  { label: 'vmess', kind: 'enum' },
+  { label: 'trojan', kind: 'enum' },
+  { label: 'shadowsocks', kind: 'enum' },
+  { label: 'hysteria2', kind: 'enum' },
+  { label: 'tuic', kind: 'enum' },
+  { label: 'wireguard', kind: 'enum' },
+  { label: 'reality', kind: 'key' },
+  { label: 'utls_fingerprint', kind: 'key' },
+  { label: 'chrome', kind: 'enum' },
+  { label: 'firefox', kind: 'enum' },
+  { label: 'safari', kind: 'enum' },
+  { label: 'xhttp', kind: 'enum' },
+  { label: 'block_quic_for_ads', kind: 'key' }
+];
+let acItems = [];
+let acIndex = 0;
+let suppressNotify = false;
+let debounceTimer = null;
+
+function esc(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function highlightLine(line) {
+  const re = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+  let out = '';
+  let last = 0;
+  let m;
+  while ((m = re.exec(line)) !== null) {
+    if (m.index > last) out += `<span class="tok-punct">${esc(line.slice(last, m.index))}</span>`;
+    if (m[1]) {
+      if (m[2]) out += `<span class="tok-key">${esc(m[1])}</span><span class="tok-punct">${esc(m[2])}</span>`;
+      else out += `<span class="tok-str">${esc(m[1])}</span>`;
+    } else if (m[3]) {
+      out += `<span class="tok-bool">${esc(m[3])}</span>`;
+    } else {
+      out += `<span class="tok-num">${esc(m[0])}</span>`;
+    }
+    last = re.lastIndex;
+  }
+  if (last < line.length) out += `<span class="tok-punct">${esc(line.slice(last))}</span>`;
+  return out || ' ';
+}
+
+function render() {
+  const text = ta.value;
+  const lines = text.split('\n');
+  const diagByLine = new Map();
+  for (const d of diagnostics) {
+    const prev = diagByLine.get(d.line);
+    if (!prev || d.severity === 'error') diagByLine.set(d.line, d);
+  }
+
+  let hlHtml = '';
+  let gHtml = '';
+  for (let i = 0; i < lines.length; i++) {
+    const ln = i + 1;
+    const d = diagByLine.get(ln);
+    const rowCls = d ? (d.severity === 'error' ? 'line-row line-err' : 'line-row line-warn') : 'line-row';
+    const gCls = d ? (d.severity === 'error' ? 'gutter-line has-err' : 'gutter-line has-warn') : 'gutter-line';
+    hlHtml += `<div class="${rowCls}">${highlightLine(lines[i])}</div>`;
+    gHtml += `<div class="${gCls}">${ln}</div>`;
+  }
+  hl.innerHTML = hlHtml;
+  gutter.innerHTML = gHtml;
+  syncScroll();
+  updateDiagBar();
+}
+
+function updateDiagBar() {
+  const errs = diagnostics.filter(d => d.severity === 'error');
+  const warns = diagnostics.filter(d => d.severity === 'warning');
+  if (errs.length > 0) {
+    diagBar.innerHTML = `<span class="diag-err">✖ ${errs.length} 項錯誤（第 ${errs[0].line} 行）：${esc(errs[0].message)}</span>`;
+  } else if (warns.length > 0) {
+    diagBar.innerHTML = `<span style="color:#fbbf24">⚠ ${warns.length} 項建議：${esc(warns[0].message)}</span>`;
+  } else {
+    diagBar.innerHTML = `<span class="diag-ok">✔ JSON Schema 校驗通過 · 與圖形編輯器即時雙向同步中（Ctrl+Space 自動補全）</span>`;
+  }
+}
+
+function syncScroll() {
+  hl.scrollTop = ta.scrollTop;
+  hl.scrollLeft = ta.scrollLeft;
+  gutter.scrollTop = ta.scrollTop;
+}
+
+function extractSchemaCompletions(node, acc) {
+  if (!node || typeof node !== 'object') return;
+  if (node.properties && typeof node.properties === 'object') {
+    for (const [k, v] of Object.entries(node.properties)) {
+      acc.set('k:' + k, { label: k, kind: 'schema key' });
+      extractSchemaCompletions(v, acc);
+    }
+  }
+  if (Array.isArray(node.enum)) {
+    for (const e of node.enum) {
+      if (typeof e === 'string' && e.length > 0) acc.set('e:' + e, { label: e, kind: 'enum' });
+    }
+  }
+  if (node.items) extractSchemaCompletions(node.items, acc);
+}
+
+function showAutocomplete() {
+  const pos = ta.selectionStart;
+  const before = ta.value.slice(0, pos);
+  const m = before.match(/"([a-zA-Z0-9_-]*)$/);
+  if (!m) { hideAutocomplete(); return; }
+  const prefix = m[1].toLowerCase();
+  acItems = schemaWords.filter(w => w.label.toLowerCase().startsWith(prefix)).slice(0, 10);
+  if (acItems.length === 0) { hideAutocomplete(); return; }
+  acIndex = 0;
+  ac.innerHTML = acItems.map((it, idx) =>
+    `<div class="ac-item ${idx === 0 ? 'active' : ''}" data-idx="${idx}"><span>"${esc(it.label)}"</span><span class="ac-kind">${esc(it.kind)}</span></div>`
+  ).join('');
+
+  const linesBefore = before.split('\n');
+  const row = linesBefore.length;
+  const col = linesBefore[linesBefore.length - 1].length;
+  ac.style.top = Math.min(ta.clientHeight - 160, Math.max(24, row * 20 - ta.scrollTop + 16)) + 'px';
+  ac.style.left = Math.min(ta.clientWidth - 260, Math.max(16, col * 8 - ta.scrollLeft + 16)) + 'px';
+  ac.style.display = 'block';
+}
+
+function hideAutocomplete() { ac.style.display = 'none'; acItems = []; }
+
+function applyAutocomplete(item) {
+  const pos = ta.selectionStart;
+  const before = ta.value.slice(0, pos);
+  const m = before.match(/"([a-zA-Z0-9_-]*)$/);
+  if (!m) return;
+  const start = pos - m[1].length;
+  ta.value = ta.value.slice(0, start) + item.label + ta.value.slice(pos);
+  const nextPos = start + item.label.length;
+  ta.setSelectionRange(nextPos, nextPos);
+  hideAutocomplete();
+  onUserEdit();
+}
+
+ac.addEventListener('mousedown', (e) => {
+  const row = e.target.closest('.ac-item');
+  if (!row) return;
+  e.preventDefault();
+  applyAutocomplete(acItems[Number(row.dataset.idx)]);
+});
+
+function onUserEdit() {
+  render();
+  if (suppressNotify) return;
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage({ type: 'content_changed', content: ta.value });
+    }
+  }, 250);
+}
+
+ta.addEventListener('scroll', syncScroll);
+ta.addEventListener('input', () => { onUserEdit(); showAutocomplete(); });
+ta.addEventListener('keydown', (e) => {
+  if (ac.style.display === 'block') {
+    if (e.key === 'ArrowDown') { e.preventDefault(); acIndex = (acIndex + 1) % acItems.length; updateAcActive(); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); acIndex = (acIndex - 1 + acItems.length) % acItems.length; updateAcActive(); return; }
+    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); applyAutocomplete(acItems[acIndex]); return; }
+    if (e.key === 'Escape') { e.preventDefault(); hideAutocomplete(); return; }
+  }
+  if (e.ctrlKey && e.code === 'Space') { e.preventDefault(); showAutocomplete(); return; }
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const s = ta.selectionStart, end = ta.selectionEnd;
+    ta.value = ta.value.slice(0, s) + '  ' + ta.value.slice(end);
+    ta.setSelectionRange(s + 2, s + 2);
+    onUserEdit();
+  }
+});
+
+function updateAcActive() {
+  [...ac.children].forEach((el, idx) => el.classList.toggle('active', idx === acIndex));
+}
+
+if (window.chrome && window.chrome.webview) {
+  window.chrome.webview.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!msg) return;
+    if (msg.type === 'set_content') {
+      if (ta.value !== msg.content) {
+        const pos = ta.selectionStart;
+        suppressNotify = true;
+        ta.value = msg.content || '{}';
+        ta.setSelectionRange(Math.min(pos, ta.value.length), Math.min(pos, ta.value.length));
+        suppressNotify = false;
+      }
+      if (Array.isArray(msg.diagnostics)) diagnostics = msg.diagnostics;
+      render();
+    } else if (msg.type === 'set_diagnostics') {
+      diagnostics = msg.diagnostics || [];
+      render();
+    } else if (msg.type === 'set_schema') {
+      try {
+        const parsed = typeof msg.schema === 'string' ? JSON.parse(msg.schema) : msg.schema;
+        const acc = new Map(schemaWords.map(w => ['d:' + w.label, w]));
+        extractSchemaCompletions(parsed, acc);
+        schemaWords = [...acc.values()];
+      } catch {}
+    } else if (msg.type === 'set_theme') {
+      document.body.classList.toggle('light', msg.theme === 'Light');
+    }
+  });
+  window.chrome.webview.postMessage({ type: 'ready' });
+}
+render();
+</script>
+</body>
+</html>

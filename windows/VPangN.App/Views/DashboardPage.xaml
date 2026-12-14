@@ -1,0 +1,193 @@
+<Page
+    x:Class="VPangN.App.Views.DashboardPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:VPangN.App.Controls">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="28,16,28,24" Spacing="16" MaxWidth="1180">
+
+            <!-- Error Banner (shown only on error) -->
+            <InfoBar
+                x:Name="ErrorInfoBar"
+                IsOpen="False"
+                Severity="Error"
+                Title="操作提示" />
+
+            <!-- Top 2-Column Hero Layout -->
+            <Grid ColumnSpacing="20">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.05*" />
+                    <ColumnDefinition Width="1.25*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Hero One-Click Connect Card -->
+                <Border Grid.Column="0" Style="{StaticResource VpGlassCardStyle}">
+                    <StackPanel Spacing="12" HorizontalAlignment="Stretch">
+                        <Grid>
+                            <Border x:Name="SemanticPill" Style="{StaticResource VpPillBadgeStyle}" HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Ellipse x:Name="SemanticDot" Width="8" Height="8" Fill="#64748B" />
+                                    <TextBlock x:Name="SemanticPillText" Text="靜謐待機 · WARP 就緒" FontSize="12" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock
+                                x:Name="UptimeLabel"
+                                Text="00:00"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                FontFamily="Cascadia Code, Consolas"
+                                FontSize="12"
+                                Foreground="{ThemeResource VpMutedText}" />
+                        </Grid>
+
+                        <controls:HeroConnectButton
+                            x:Name="ConnectButton"
+                            Margin="0,2,0,0"
+                            Clicked="OnConnectButtonClicked" />
+
+                        <StackPanel Spacing="4" HorizontalAlignment="Center">
+                            <TextBlock
+                                x:Name="HeroTitle"
+                                Text="未連線"
+                                FontSize="22"
+                                FontWeight="Bold"
+                                HorizontalAlignment="Center" />
+                            <TextBlock
+                                x:Name="HeroSubtitle"
+                                Text="點擊一鍵秒連，立即啟用內建 Cloudflare WARP 與去廣告護盾"
+                                FontSize="12"
+                                Foreground="{ThemeResource VpMutedText}"
+                                TextAlignment="Center"
+                                TextWrapping="Wrap"
+                                MaxWidth="340" />
+                        </StackPanel>
+
+                        <!-- Quick Mode & Chain Detour Bar -->
+                        <Border Background="{ThemeResource VpSubtleSurface}" CornerRadius="12" Padding="14,10">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="連線模式與落地策略" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource VpMutedText}" />
+                                <Grid ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="BtnModeWarp" Grid.Column="0" Content="WARP" FontSize="12" Padding="6,6" HorizontalAlignment="Stretch" CornerRadius="8" Click="OnModeWarpClick" />
+                                    <Button x:Name="BtnModeCustom" Grid.Column="1" Content="自訂節點" FontSize="12" Padding="6,6" HorizontalAlignment="Stretch" CornerRadius="8" Click="OnModeCustomClick" />
+                                    <Button x:Name="BtnModeChain" Grid.Column="2" Content="鏈式落地" FontSize="12" Padding="6,6" HorizontalAlignment="Stretch" CornerRadius="8" Click="OnModeChainClick" />
+                                </Grid>
+
+                                <Grid Margin="0,4,0,0" ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock Text="自訂節點 + WARP 落地" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="自訂節點中轉後經 WARP 乾淨出口（Chain）" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <ToggleSwitch
+                                        x:Name="ChainDetourSwitch"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        OnContent=""
+                                        OffContent=""
+                                        MinWidth="0"
+                                        Toggled="OnChainDetourToggled" />
+                                </Grid>
+
+                                <Border Height="1" Background="{ThemeResource VpCardBorder}" Margin="0,2,0,2" />
+
+                                <!-- Phase 3: WinTUN Global Tunnel Quick Toggle -->
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <TextBlock Text="WinTUN 全域通道" FontSize="13" FontWeight="SemiBold" />
+                                            <Border x:Name="WinTunServicePill" CornerRadius="999" Padding="7,1" Background="#2464748B">
+                                                <TextBlock x:Name="WinTunServicePillText" Text="使用者模式" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource VpMutedText}" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock x:Name="WinTunSubtitleText" Text="零洩漏 DNS 劫持 · 斷網自動重連（需背景服務）" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <ToggleSwitch
+                                        x:Name="WinTunSwitch"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        OnContent=""
+                                        OffContent=""
+                                        MinWidth="0"
+                                        Toggled="OnWinTunToggled" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Right: Traffic Smooth Curve + VPangN Shields Pulse Card -->
+                <StackPanel Grid.Column="1" Spacing="20">
+                    <!-- Live Traffic Smooth Curve Card -->
+                    <Border Style="{StaticResource VpGlassCardStyle}">
+                        <StackPanel Spacing="14">
+                            <Grid>
+                                <TextBlock Text="即時網路速率" Style="{StaticResource VpSectionHeaderStyle}" />
+                                <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TotalDownLabel" Text="總下行 0 B" Style="{StaticResource VpCaptionMutedStyle}" />
+                                    <TextBlock x:Name="TotalUpLabel" Text="總上行 0 B" Style="{StaticResource VpCaptionMutedStyle}" />
+                                    <TextBlock x:Name="ActiveConnsLabel" Text="0 連線" Style="{StaticResource VpCaptionMutedStyle}" />
+                                </StackPanel>
+                            </Grid>
+                            <controls:SmoothTrafficChart x:Name="TrafficChart" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- VPangN Shields War-Stats Card -->
+                    <controls:ShieldsPulseCard x:Name="ShieldsCard" TierSelected="OnShieldsTierSelected" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Bottom: Millisecond Zero-Restart Hot-Switch Strip -->
+            <Border Style="{StaticResource VpGlassCardStyle}">
+                <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE945;" FontSize="16" Foreground="#0EA5E9" />
+                            <TextBlock Text="毫秒級不斷流熱切換" Style="{StaticResource VpSectionHeaderStyle}" />
+                            <Border Style="{StaticResource VpPillBadgeStyle}">
+                                <TextBlock Text="零 TUN 重啟" FontSize="11" Foreground="#10B981" FontWeight="SemiBold" />
+                            </Border>
+                            <Border x:Name="TransportBadge" Style="{StaticResource VpPillBadgeStyle}">
+                                <TextBlock x:Name="TransportBadgeText" Text="本機使用者模式 (HTTP)" FontSize="11" Foreground="{ThemeResource VpMutedText}" FontWeight="SemiBold" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock
+                            Grid.Column="1"
+                            x:Name="HotSwitchHint"
+                            Text="點選任一出口立即熱切換"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            TextTrimming="CharacterEllipsis"
+                            Style="{StaticResource VpCaptionMutedStyle}" />
+                    </Grid>
+
+                    <StackPanel x:Name="QuickSwitchStrip" Orientation="Horizontal" Spacing="10" />
+                </StackPanel>
+            </Border>
+
+            <!-- Subtle Brand Footer -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" Opacity="0.65" Margin="0,4,0,0">
+                <TextBlock Text="VPangN" FontSize="12" FontWeight="SemiBold" />
+                <TextBlock Text="·" FontSize="12" />
+                <TextBlock Text="唯鵬鵬" FontSize="12" CharacterSpacing="120" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">VPangN</string>
+    <string name="brand_slogan">唯鵬鵬</string>
+    <string name="qs_tile_label">VPangN · 唯鵬鵬</string>
+    <string name="vpn_channel_name">VPangN 連線狀態與速率</string>
+    <string name="vpn_channel_desc">顯示即時上下行速率、今日已攔截廣告數與快速斷線按鈕</string>
+</resources>

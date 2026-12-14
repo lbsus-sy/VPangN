@@ -1,0 +1,905 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using VPangN.CoreClient.Models;
+using VPangN.CoreClient.Services;
+
+namespace VPangN.CoreClient.ViewModels;
+
+public sealed record TrafficSample(double UploadBytesPerSec, double DownloadBytesPerSec);
+
+/// <summary>
+/// Root MVVM ViewModel coordinating Dashboard, Nodes, Policy Groups, Shields,
+/// Three-Layer Bidirectional Editor, and Settings against live vpangn-core APIs.
+/// </summary>
+public sealed partial class MainViewModel : ObservableObject
+{
+    private readonly Action<Action> _dispatchUI;
+    private CoreApiClient? _api;
+    private CoreWebSocketClient? _ws;
+
+    public BidirectionalConfigStore ConfigStore { get; } = new();
+
+    // --- Core Connectivity & Brand Splash ---
+    [ObservableProperty] private bool _isCoreReady;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private string _coreVersion = "Phase 1 · sing-box";
+    [ObservableProperty] private string _statusBannerMessage = "正在喚醒 VPangN 核心中樞…";
+    [ObservableProperty] private string? _lastError;
+
+    // --- Hero Connection & Semantic State ---
+    [ObservableProperty] private bool _isConnected;
+    [ObservableProperty] private string _semanticState = VPangNConstants.SemanticDisconnected;
+    [ObservableProperty] private string _statusTitle = "未連線";
+    [ObservableProperty] private string _statusSubtitle = "點擊按鈕即刻透過內建 WARP 秒連";
+    [ObservableProperty] private string _activeMode = VPangNConstants.ModeWarp;
+    [ObservableProperty] private string _selectedOutbound = VPangNConstants.TagWarpBuiltin;
+    [ObservableProperty] private bool _warpChainEnabled;
+    [ObservableProperty] private string _mixedListenDisplay = "127.0.0.1:20808";
+    [ObservableProperty] private string _uptimeDisplay = "00:00";
+
+    // --- Live Traffic & Smooth Curve Ring Buffer ---
+    [ObservableProperty] private string _uploadSpeedDisplay = "0 B/s";
+    [ObservableProperty] private string _downloadSpeedDisplay = "0 B/s";
+    [ObservableProperty] private string _uploadTotalDisplay = "0 B";
+    [ObservableProperty] private string _downloadTotalDisplay = "0 B";
+    [ObservableProperty] private long _activeConnections;
+    public ObservableCollection<TrafficSample> TrafficHistory { get; } = [];
+    public event Action? TrafficHistoryUpdated;
+
+    // --- VPangN Shields Telemetry & Pulse ---
+    [ObservableProperty] private string _shieldsLevel = VPangNConstants.ShieldsStandard;
+    [ObservableProperty] private bool _blockQuicForAds = true;
+    [ObservableProperty] private long _todayBlockedCount;
+    [ObservableProperty] private string _todaySavedTrafficDisplay = "0 B";
+    [ObservableProperty] private long _totalBlockedCount;
+    [ObservableProperty] private string _lastBlockedDomain = "尚無攔截紀錄";
+    public ObservableCollection<DomainCount> TopBlockedDomains { get; } = [];
+    public ObservableCollection<BlockedEvent> RecentBlockedEvents { get; } = [];
+    public ObservableCollection<ShieldListConfig> ShieldLists { get; } = [];
+    public event Action<BlockedEvent>? ShieldsPulseTriggered;
+
+    // --- Nodes & WARP ---
+    [ObservableProperty] private string _nodeSearchQuery = string.Empty;
+    [ObservableProperty] private string _warpEndpointDisplay = "engage.cloudflareclient.com:2408";
+    [ObservableProperty] private string _warpLatencyDisplay = "未測速";
+    [ObservableProperty] private string _warpAccountStatus = "開箱自動註冊就緒";
+    public ObservableCollection<NodeConfig> Nodes { get; } = [];
+    public ObservableCollection<string> QuickSwitchTargets { get; } = [];
+
+    // --- Visual Policy Groups ---
+    public ObservableCollection<PolicyGroupConfig> Groups { get; } = [];
+    public Dictionary<string, string> LiveGroupSelections { get; private set; } = new();
+    public event Action? GroupsStateChanged;
+
+    // --- Three-Layer Editor State ---
+    [ObservableProperty] private NodeConfig? _editingNode;
+    [ObservableProperty] private int _editingNodeIndex = -1;
+    [ObservableProperty] private string _editorRawJson = "{}";
+    [ObservableProperty] private string _editorJsonSchema = "{}";
+    [ObservableProperty] private bool _isConfigDirty;
+    [ObservableProperty] private bool _isConfigValid = true;
+    [ObservableProperty] private string _validationSummary = "設定校驗通過";
+    [ObservableProperty] private string _nodePingTestResult = string.Empty;
+    [ObservableProperty] private string _ruleTestInput = "https://api.openai.com/v1/chat";
+    [ObservableProperty] private RuleMatchResult? _lastRuleTestResult;
+    public ObservableCollection<RouteRuleConfig> RoutingRules { get; } = [];
+    public ObservableCollection<RuleSetConfig> RuleSets { get; } = [];
+    public ObservableCollection<ValidationError> ValidationMessages { get; } = [];
+    public event Action<string, IReadOnlyList<JsonDiagnostic>>? CodeEditorSyncRequested;
+
+    // --- Settings / Theme ---
+    [ObservableProperty] private string _selectedTheme = "Default"; // Default | Dark | Light
+    [ObservableProperty] private bool _labsHttpsRewriteEnabled;
+    public event Action<string>? ThemeChangeRequested;
+
+    // --- Phase 3: Windows Elevated Service, WinTUN, DNS Leak Guard & Netwatch ---
+    [ObservableProperty] private string _transportModeLabel = "本機使用者模式 (HTTP)";
+    [ObservableProperty] private bool _isServiceMode;
+    [ObservableProperty] private bool _isCoreElevated;
+    [ObservableProperty] private bool _isWintunEmbedded = true;
+    [ObservableProperty] private bool _isTunEnabled;
+    [ObservableProperty] private bool _strictRouteEnabled = true;
+    [ObservableProperty] private bool _preventDnsLeakEnabled = true;
+    [ObservableProperty] private bool _dnsLeakProtected = true;
+    [ObservableProperty] private string _dnsLeakAuditSummary = "零洩漏保護就緒（DoH 加密解析）";
+    [ObservableProperty] private string _ipcPipeDisplay = NamedPipeTransport.DefaultPipeName;
+    [ObservableProperty] private bool _windowsServiceInstalled;
+    [ObservableProperty] private bool _windowsServiceRunning;
+    [ObservableProperty] private string _windowsServiceStateLabel = "尚未安裝（本機使用者模式）";
+    [ObservableProperty] private long _networkRecoveryCount;
+    [ObservableProperty] private string _lastNetworkRecoverySummary = "網路拓撲監控中（斷網自動重連待命）";
+    public Func<CancellationToken, Task>? ReconnectCoreRequested { get; set; }
+    public event Action<NetworkRecoveryEventDto>? NetworkRecoveryTriggered;
+
+    public MainViewModel(Action<Action>? uiDispatcher = null)
+    {
+        _dispatchUI = uiDispatcher ?? (a => a());
+
+        // Pre-fill 40 zero samples for an immediately smooth baseline curve
+        for (int i = 0; i < 40; i++)
+        {
+            TrafficHistory.Add(new TrafficSample(0, 0));
+        }
+
+        ConfigStore.ConfigChanged += OnStoreConfigChanged;
+        ConfigStore.ValidationUpdated += OnStoreValidationUpdated;
+    }
+
+    public async Task InitializeAsync(CoreApiClient api, CoreWebSocketClient? ws = null, CancellationToken ct = default)
+    {
+        _api = api;
+        _ws = ws;
+
+        try
+        {
+            var health = await api.GetHealthAsync(ct).ConfigureAwait(false);
+            var statusEnv = await api.GetStatusAsync(ct).ConfigureAwait(false);
+            var cfg = await api.GetConfigAsync(ct).ConfigureAwait(false);
+            var jsonSchema = await api.GetJsonSchemaRawAsync(ct).ConfigureAwait(false);
+            SystemStatusResponse? sysStatus = null;
+            try
+            {
+                sysStatus = await api.GetSystemStatusAsync(ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Backward-compatible with pre-Phase 3 core binaries
+            }
+
+            _dispatchUI(() =>
+            {
+                CoreVersion = $"{health.Product} ({health.Slogan}) · Core {health.Version}";
+                EditorJsonSchema = jsonSchema;
+                TransportModeLabel = api.IsNamedPipe ? "背景系統服務 (Named Pipe)" : "本機使用者模式 (HTTP)";
+                ConfigStore.LoadFromServer(cfg);
+                ApplyStatusEnvelope(statusEnv);
+                if (sysStatus is not null) ApplySystemStatus(sysStatus);
+                RefreshWindowsServiceState();
+                IsCoreReady = true;
+                StatusBannerMessage = api.IsNamedPipe ? "已連線至背景系統服務（WinTUN 就緒）" : "核心已就緒";
+                LastError = null;
+            });
+
+            if (_ws is not null)
+            {
+                _ws.SnapshotReceived += snap => _dispatchUI(() => ApplyStatusEnvelope(snap));
+                _ws.StatusReceived += st => _dispatchUI(() => ApplyEngineStatus(st));
+                _ws.TrafficReceived += tr => _dispatchUI(() => ApplyTrafficStats(tr));
+                _ws.ShieldsPulseReceived += (ev, stats) => _dispatchUI(() =>
+                {
+                    ApplyShieldsStats(stats);
+                    LastBlockedDomain = $"{ev.Domain} ({ev.Network.ToUpperInvariant()})";
+                    ShieldsPulseTriggered?.Invoke(ev);
+                });
+                _ws.NetworkRecoveryReceived += ev => _dispatchUI(() =>
+                {
+                    NetworkRecoveryCount++;
+                    LastNetworkRecoverySummary = ev.ResetSucceeded
+                        ? $"已自動重連（{FormatRecoveryReason(ev.Reason)} · {DateTime.Now:HH:mm:ss}）"
+                        : $"重連異常：{ev.Error}";
+                    StatusBannerMessage = LastNetworkRecoverySummary;
+                    NetworkRecoveryTriggered?.Invoke(ev);
+                });
+                _ws.Start();
+            }
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() =>
+            {
+                LastError = $"無法連線至 vpangn-core：{ex.Message}";
+                StatusBannerMessage = "核心未連線";
+            });
+        }
+    }
+
+    [RelayCommand]
+    public async Task ToggleConnectionAsync()
+    {
+        if (_api is null || IsBusy) return;
+        IsBusy = true;
+        LastError = null;
+        try
+        {
+            EngineStatus st;
+            if (IsConnected)
+            {
+                StatusBannerMessage = "正在中斷連線…";
+                st = await _api.DisconnectAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                StatusBannerMessage = "正在連線（啟動 WARP / 代理核心）…";
+                st = await _api.ConnectAsync().ConfigureAwait(false);
+            }
+            _dispatchUI(() =>
+            {
+                ApplyEngineStatus(st);
+                StatusBannerMessage = st.Running ? "已連線" : "已中斷連線";
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() =>
+            {
+                LastError = ex.Message;
+                StatusBannerMessage = "連線操作失敗";
+            });
+        }
+        finally
+        {
+            _dispatchUI(() => IsBusy = false);
+        }
+    }
+
+    [RelayCommand]
+    public async Task SwitchOutboundAsync((string GroupTag, string OutboundTag) args)
+    {
+        await SelectGroupOutboundAsync(args.GroupTag, args.OutboundTag).ConfigureAwait(false);
+    }
+
+    public async Task SelectGroupOutboundAsync(string groupTag, string outboundTag, CancellationToken ct = default)
+    {
+        if (_api is null || string.IsNullOrWhiteSpace(groupTag) || string.IsNullOrWhiteSpace(outboundTag)) return;
+        try
+        {
+            if (IsConnected)
+            {
+                var resp = await _api.SelectOutboundAsync(groupTag, outboundTag, ct).ConfigureAwait(false);
+                _dispatchUI(() =>
+                {
+                    ApplyEngineStatus(resp.Status);
+                    StatusBannerMessage = $"已熱切換 {groupTag} → {outboundTag}（{resp.SwitchMicrosec / 1000.0:0.00} ms · 不斷流）";
+                    LastError = null;
+                });
+            }
+            else
+            {
+                ConfigStore.CommitVisualChange(cfg =>
+                {
+                    var grp = cfg.Groups.FirstOrDefault(g => g.Tag == groupTag);
+                    if (grp is not null) grp.Selected = outboundTag;
+                    if (groupTag == cfg.Meta.SelectedGroup) cfg.Meta.SelectedNodeId = outboundTag;
+                }, ConfigChangeOrigin.QuickAction);
+                await ConfigStore.SaveToCoreAsync(_api, reload: false, ct).ConfigureAwait(false);
+                _dispatchUI(() =>
+                {
+                    SelectedOutbound = outboundTag;
+                    StatusBannerMessage = $"已預選 {groupTag} → {outboundTag}";
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"熱切換失敗：{ex.Message}");
+        }
+    }
+
+    public async Task SetModeAsync(string mode, bool? chainWarp = null, CancellationToken ct = default)
+    {
+        if (_api is null) return;
+        try
+        {
+            ConfigStore.CommitVisualChange(cfg =>
+            {
+                cfg.Meta.ActiveMode = mode;
+                if (chainWarp.HasValue)
+                {
+                    cfg.Warp.ChainDetour.Enabled = chainWarp.Value;
+                }
+                else if (mode == VPangNConstants.ModeChainWarp)
+                {
+                    cfg.Warp.ChainDetour.Enabled = true;
+                }
+                else if (mode == VPangNConstants.ModeWarp)
+                {
+                    cfg.Warp.Enabled = true;
+                    cfg.Warp.ChainDetour.Enabled = false;
+                }
+            }, ConfigChangeOrigin.QuickAction);
+
+            await ConfigStore.SaveToCoreAsync(_api, reload: IsConnected, ct).ConfigureAwait(false);
+            var env = await _api.GetStatusAsync(ct).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                ApplyStatusEnvelope(env);
+                StatusBannerMessage = $"已切換模式：{mode}";
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"切換模式失敗：{ex.Message}");
+        }
+    }
+
+    public async Task SetShieldsLevelAsync(string level, bool? blockQuic = null, CancellationToken ct = default)
+    {
+        if (_api is null) return;
+        try
+        {
+            var resp = await _api.SetShieldsLevelAsync(level, blockQuic, ct).ConfigureAwait(false);
+            var cfg = await _api.GetConfigAsync(ct).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                ConfigStore.LoadFromServer(cfg);
+                ApplyEngineStatus(resp.Status);
+                ShieldsLevel = resp.Level;
+                BlockQuicForAds = resp.BlockQuicForAds;
+                StatusBannerMessage = $"VPangN Shields 已切換為 {level}";
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"切換護盾失敗：{ex.Message}");
+        }
+    }
+
+    public async Task<ImportUriResponse?> ImportNodesFromTextAsync(string text, CancellationToken ct = default)
+    {
+        if (_api is null || string.IsNullOrWhiteSpace(text)) return null;
+        try
+        {
+            var res = await _api.ImportUriAsync(text, addToConfig: true, ct).ConfigureAwait(false);
+            var cfg = await _api.GetConfigAsync(ct).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                ConfigStore.LoadFromServer(cfg);
+                StatusBannerMessage = $"已成功匯入 {res.Count} 個節點";
+                LastError = null;
+            });
+            return res;
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"匯入節點失敗：{ex.Message}");
+            return null;
+        }
+    }
+
+    public async Task<ImportSubscriptionResponse?> ImportSubscriptionAsync(string url, string name, CancellationToken ct = default)
+    {
+        if (_api is null || string.IsNullOrWhiteSpace(url)) return null;
+        try
+        {
+            var res = await _api.ImportSubscriptionAsync(url, name, addToConfig: true, ct).ConfigureAwait(false);
+            var cfg = await _api.GetConfigAsync(ct).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                ConfigStore.LoadFromServer(cfg);
+                StatusBannerMessage = $"訂閱同步完成，共匯入 {res.Nodes.Count} 個節點";
+                LastError = null;
+            });
+            return res;
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"拉取訂閱失敗：{ex.Message}");
+            return null;
+        }
+    }
+
+    [RelayCommand]
+    public async Task PingAllNodesAsync()
+    {
+        if (_api is null) return;
+        try
+        {
+            StatusBannerMessage = "正在批次測速所有節點…";
+            var resp = await _api.PingNodesAsync(null, 3000).ConfigureAwait(false);
+            var map = resp.Results.ToDictionary(r => r.Tag, r => r);
+            ConfigStore.CommitVisualChange(cfg =>
+            {
+                foreach (var n in cfg.Nodes)
+                {
+                    if (map.TryGetValue(n.Tag, out var ping))
+                    {
+                        n.LastLatencyMs = ping.Reachable ? ping.LatencyMs : -1;
+                    }
+                }
+            }, ConfigChangeOrigin.QuickAction);
+            _dispatchUI(() => StatusBannerMessage = $"完成 {resp.Results.Count} 個節點延遲測速");
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"批次測速失敗：{ex.Message}");
+        }
+    }
+
+    public async Task TestEditingNodeConnectivityAsync(CancellationToken ct = default)
+    {
+        if (_api is null || EditingNode is null) return;
+        try
+        {
+            NodePingTestResult = "測試中…";
+            if (IsConfigDirty)
+            {
+                await ConfigStore.SaveToCoreAsync(_api, reload: false, ct).ConfigureAwait(false);
+            }
+            var resp = await _api.PingNodesAsync([EditingNode.Tag], 3000, ct).ConfigureAwait(false);
+            var r = resp.Results.FirstOrDefault();
+            _dispatchUI(() =>
+            {
+                NodePingTestResult = r is { Reachable: true }
+                    ? $"✅ 連通正常：{r.LatencyMs} ms"
+                    : $"❌ 無法連線：{r?.Error ?? "逾時"}";
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => NodePingTestResult = $"❌ 測試失敗：{ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public async Task RegisterWarpAsync()
+    {
+        if (_api is null) return;
+        try
+        {
+            StatusBannerMessage = "正在檢查／註冊 Cloudflare WARP 金鑰…";
+            var res = await _api.RegisterWarpAsync().ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                WarpAccountStatus = res.NewlyRegistered
+                    ? $"已自動註冊新金鑰 ({res.IPv4})"
+                    : $"已載入加密金鑰 ({res.IPv4})";
+                WarpEndpointDisplay = $"{res.EndpointHost}:{res.EndpointPort}";
+                StatusBannerMessage = "WARP 憑證就緒";
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"WARP 註冊失敗：{ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public async Task ScanWarpEndpointsAsync()
+    {
+        if (_api is null) return;
+        try
+        {
+            StatusBannerMessage = "正在掃描最快 WARP Anycast 端點…";
+            var res = await _api.ScanWarpEndpointsAsync(16, applyBest: true).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                if (res.Best is not null)
+                {
+                    WarpEndpointDisplay = $"{res.Best.Ip}:{res.Best.Port}";
+                    WarpLatencyDisplay = $"{res.Best.LatencyMs} ms";
+                    StatusBannerMessage = $"已挑選最快 WARP 端點：{WarpEndpointDisplay} ({res.Best.LatencyMs} ms)";
+                }
+                else
+                {
+                    WarpLatencyDisplay = "無可用端點";
+                    StatusBannerMessage = "WARP 端點掃描未找到可達節點";
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"WARP 掃描失敗：{ex.Message}");
+        }
+    }
+
+    public async Task<ConvertQxResponse?> ConvertQuantumultXRuleAsync(string tag, string name, string content, CancellationToken ct = default)
+    {
+        if (_api is null) return null;
+        try
+        {
+            var resp = await _api.ConvertQuantumultXAsync(tag, name, content, saveToConfig: true, ct).ConfigureAwait(false);
+            var cfg = await _api.GetConfigAsync(ct).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                ConfigStore.LoadFromServer(cfg);
+                StatusBannerMessage = $"已編譯 Quantumult X 規則集「{tag}」為 .srs（共 {resp.Parsed.TotalCount} 條）";
+            });
+            return resp;
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"規則編譯失敗：{ex.Message}");
+            return null;
+        }
+    }
+
+    [RelayCommand]
+    public async Task RunRuleMatchTestAsync()
+    {
+        if (_api is null || string.IsNullOrWhiteSpace(RuleTestInput)) return;
+        try
+        {
+            var res = await _api.TestRuleMatchAsync(new RuleMatchQuery { Input = RuleTestInput.Trim() }).ConfigureAwait(false);
+            _dispatchUI(() => LastRuleTestResult = res);
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"規則命中測試失敗：{ex.Message}");
+        }
+    }
+
+    public void ReorderRoutingRules(IList<RouteRuleConfig> reordered)
+    {
+        ConfigStore.CommitVisualChange(cfg =>
+        {
+            cfg.Routing.Rules = reordered.ToList();
+        }, ConfigChangeOrigin.RoutingCanvas);
+    }
+
+    public async Task ApplyRawJsonFromEditorAsync(string rawJson)
+    {
+        bool parsed = ConfigStore.TryApplyRawJson(rawJson);
+        if (_api is not null)
+        {
+            await ConfigStore.ValidateWithCoreAsync(_api).ConfigureAwait(false);
+        }
+        else if (!parsed)
+        {
+            _dispatchUI(() =>
+            {
+                IsConfigValid = false;
+                ValidationSummary = $"JSON 語法錯誤（第 {ConfigStore.JsonParseErrorLine} 行）";
+            });
+        }
+    }
+
+    public async Task ValidateCurrentConfigAsync()
+    {
+        if (_api is null) return;
+        await ConfigStore.ValidateWithCoreAsync(_api).ConfigureAwait(false);
+    }
+
+    [RelayCommand]
+    public async Task SaveAndApplyConfigAsync()
+    {
+        if (_api is null) return;
+        try
+        {
+            var resp = await ConfigStore.SaveToCoreAsync(_api, reload: IsConnected).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                StatusBannerMessage = IsConnected ? "設定已儲存並熱重載生效" : "設定已儲存";
+                LastError = null;
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"儲存設定失敗：{ex.Message}");
+        }
+    }
+
+    public void AddNewNodeDraft()
+    {
+        var newNode = new NodeConfig
+        {
+            Id = Guid.NewGuid().ToString(),
+            Tag = $"新節點-{Nodes.Count + 1}",
+            Type = "vless",
+            Server = "example.com",
+            Port = 443,
+            Enabled = true,
+            Auth = new NodeAuthConfig { Uuid = Guid.NewGuid().ToString(), Flow = "xtls-rprx-vision" },
+            Transport = new NodeTransportConfig { Type = "tcp" },
+            Tls = new NodeTlsConfig { Enabled = true, ServerName = "www.microsoft.com", UtlsFingerprint = "chrome" }
+        };
+
+        ConfigStore.CommitVisualChange(cfg => cfg.Nodes.Add(newNode), ConfigChangeOrigin.NodeForm);
+        EditingNodeIndex = ConfigStore.CurrentConfig.Nodes.Count - 1;
+        EditingNode = ConfigStore.CurrentConfig.Nodes[EditingNodeIndex];
+        _ = ValidateCurrentConfigAsync();
+    }
+
+    public void DeleteNodeAt(int index)
+    {
+        if (index < 0 || index >= ConfigStore.CurrentConfig.Nodes.Count) return;
+        ConfigStore.CommitVisualChange(cfg => cfg.Nodes.RemoveAt(index), ConfigChangeOrigin.NodeForm);
+        EditingNodeIndex = ConfigStore.CurrentConfig.Nodes.Count > 0 ? 0 : -1;
+        EditingNode = EditingNodeIndex >= 0 ? ConfigStore.CurrentConfig.Nodes[EditingNodeIndex] : null;
+        _ = ValidateCurrentConfigAsync();
+    }
+
+    public void NotifyThemeChanged(string theme)
+    {
+        SelectedTheme = theme;
+        ThemeChangeRequested?.Invoke(theme);
+    }
+
+    public void RefreshWindowsServiceState()
+    {
+        var info = WindowsServiceHelper.QueryServiceStatus();
+        WindowsServiceInstalled = info.Installed;
+        WindowsServiceRunning = info.IsRunning;
+        WindowsServiceStateLabel = info.DisplayLabel;
+    }
+
+    public async Task RefreshSystemStatusAsync(CancellationToken ct = default)
+    {
+        if (_api is null) return;
+        try
+        {
+            var sys = await _api.GetSystemStatusAsync(ct).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                ApplySystemStatus(sys);
+                RefreshWindowsServiceState();
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"讀取系統狀態失敗：{ex.Message}");
+        }
+    }
+
+    public async Task SetTunAsync(bool enabled, bool? strictRoute = null, bool? preventDnsLeak = null, CancellationToken ct = default)
+    {
+        if (_api is null) return;
+        try
+        {
+            var resp = await _api.SetTunAsync(enabled, strictRoute, preventDnsLeak, ct).ConfigureAwait(false);
+            var cfg = await _api.GetConfigAsync(ct).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                ConfigStore.LoadFromServer(cfg);
+                ApplyEngineStatus(resp.Status);
+                IsTunEnabled = resp.TunEnabled;
+                StrictRouteEnabled = resp.StrictRoute;
+                PreventDnsLeakEnabled = resp.PreventDnsLeak;
+                ApplyDnsAudit(resp.DnsLeakAudit);
+                StatusBannerMessage = resp.TunEnabled
+                    ? "已啟用 WinTUN 全域通道（StrictRoute + 零洩漏 DNS 劫持）"
+                    : "已切換回本地代理模式（WinTUN 已關閉）";
+                LastError = null;
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() =>
+            {
+                IsTunEnabled = ConfigStore.CurrentConfig.Engine.Tun.Enabled;
+                LastError = ex.Message;
+                StatusBannerMessage = "WinTUN 切換失敗（需背景系統服務權限）";
+            });
+        }
+    }
+
+    [RelayCommand]
+    public async Task ResetNetworkAsync()
+    {
+        if (_api is null) return;
+        try
+        {
+            var ev = await _api.ResetNetworkAsync().ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                NetworkRecoveryCount++;
+                LastNetworkRecoverySummary = ev.ResetSucceeded
+                    ? $"已手動重設網路堆疊（{DateTime.Now:HH:mm:ss}）"
+                    : $"重設失敗：{ev.Error}";
+                StatusBannerMessage = LastNetworkRecoverySummary;
+                LastError = ev.ResetSucceeded ? null : ev.Error;
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"重設網路堆疊失敗：{ex.Message}");
+        }
+    }
+
+    public async Task InvokeWindowsServiceActionAsync(string action, CancellationToken ct = default)
+    {
+        IsBusy = true;
+        LastError = null;
+        try
+        {
+            StatusBannerMessage = $"正在執行系統服務操作：{action}（請於 UAC 視窗確認）…";
+            var (ok, msg) = await WindowsServiceHelper.RunElevatedActionAsync(action, ct: ct).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                RefreshWindowsServiceState();
+                StatusBannerMessage = msg;
+                if (!ok) LastError = msg;
+            });
+
+            if (ok && ReconnectCoreRequested is not null)
+            {
+                await Task.Delay(500, ct).ConfigureAwait(false);
+                await ReconnectCoreRequested(ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"系統服務操作失敗：{ex.Message}");
+        }
+        finally
+        {
+            _dispatchUI(() => IsBusy = false);
+        }
+    }
+
+    private void ApplySystemStatus(SystemStatusResponse sys)
+    {
+        IsServiceMode = sys.ServiceMode;
+        IsCoreElevated = sys.Elevated;
+        IsWintunEmbedded = sys.WintunEmbedded;
+        IsTunEnabled = sys.TunEnabled;
+        StrictRouteEnabled = sys.StrictRoute;
+        PreventDnsLeakEnabled = sys.PreventDnsLeak;
+        if (!string.IsNullOrWhiteSpace(sys.IpcPipe)) IpcPipeDisplay = sys.IpcPipe;
+        ApplyDnsAudit(sys.DnsLeakAudit);
+
+        NetworkRecoveryCount = sys.NetworkWatchdog.RecoveryCount;
+        if (sys.NetworkWatchdog.LastRecovery is not null)
+        {
+            LastNetworkRecoverySummary =
+                $"最近恢復：{FormatRecoveryReason(sys.NetworkWatchdog.LastRecovery.Reason)}（累計 {NetworkRecoveryCount} 次）";
+        }
+        else if (sys.NetworkWatchdog.Active)
+        {
+            LastNetworkRecoverySummary = "網路拓撲即時監控中（斷網／喚醒自動不斷流重連）";
+        }
+    }
+
+    private void ApplyDnsAudit(DnsLeakAuditDto audit)
+    {
+        DnsLeakProtected = audit.Protected;
+        if (audit.Protected)
+        {
+            DnsLeakAuditSummary = audit.DnsHijackActive
+                ? "零洩漏保護中（WinTUN DNS 劫持 + StrictRoute + DoH）"
+                : "零洩漏保護就緒（DoH 加密解析 · 開啟 WinTUN 即全面劫持系統 DNS）";
+        }
+        else
+        {
+            DnsLeakAuditSummary = audit.Issues is { Count: > 0 }
+                ? $"偵測風險：{string.Join("；", audit.Issues)}"
+                : "DNS 防洩漏未完全啟用";
+        }
+    }
+
+    private static string FormatRecoveryReason(string reason) => reason switch
+    {
+        "power_resume" => "系統休眠喚醒",
+        "network_interface_changed" => "網路介面切換",
+        "network_restored" => "斷網恢復",
+        "network_disconnected" => "網路暫斷",
+        "manual_api" => "手動重設",
+        _ => reason
+    };
+
+    private void OnStoreConfigChanged(ConfigChangeOrigin origin)
+    {
+        _dispatchUI(() =>
+        {
+            var cfg = ConfigStore.CurrentConfig;
+            IsConfigDirty = ConfigStore.IsDirty;
+            ActiveMode = cfg.Meta.ActiveMode;
+            WarpChainEnabled = cfg.Warp.ChainDetour.Enabled;
+            ShieldsLevel = cfg.Shields.Level;
+            BlockQuicForAds = cfg.Shields.BlockQuicForAds;
+            LabsHttpsRewriteEnabled = cfg.Labs.HTTPSRewriteEnabledOrDefault();
+            WarpEndpointDisplay = $"{cfg.Warp.Endpoint.Address}:{cfg.Warp.Endpoint.Port}";
+            if (cfg.Warp.Endpoint.LastLatencyMs > 0)
+            {
+                WarpLatencyDisplay = $"{cfg.Warp.Endpoint.LastLatencyMs} ms";
+            }
+            if (!string.IsNullOrEmpty(cfg.Warp.AccountRef))
+            {
+                WarpAccountStatus = $"已綁定加密金鑰 ({cfg.Warp.AccountRef[..Math.Min(8, cfg.Warp.AccountRef.Length)]}…)";
+            }
+
+            SyncCollection(Nodes, cfg.Nodes);
+            SyncCollection(Groups, cfg.Groups);
+            SyncCollection(ShieldLists, cfg.Shields.Lists);
+            SyncCollection(RuleSets, cfg.Routing.RuleSets);
+            if (origin != ConfigChangeOrigin.RoutingCanvas)
+            {
+                SyncCollection(RoutingRules, cfg.Routing.Rules.OrderBy(r => r.Order).ToList());
+            }
+
+            // Rebuild quick-switch targets from proxy-select + custom nodes
+            var targets = new List<string> { VPangNConstants.TagWarpBuiltin };
+            if (cfg.Warp.ChainDetour.Enabled) targets.Add(VPangNConstants.TagWarpChain);
+            foreach (var n in cfg.Nodes.Where(x => x.Enabled)) targets.Add(n.Tag);
+            targets.Add(VPangNConstants.TagDirect);
+            SyncCollection(QuickSwitchTargets, targets.Distinct().ToList());
+
+            if (EditingNode is null && cfg.Nodes.Count > 0)
+            {
+                EditingNodeIndex = 0;
+                EditingNode = cfg.Nodes[0];
+            }
+            else if (EditingNodeIndex >= 0 && EditingNodeIndex < cfg.Nodes.Count)
+            {
+                EditingNode = cfg.Nodes[EditingNodeIndex];
+            }
+
+            EditorRawJson = ConfigStore.RawJson;
+            if (origin != ConfigChangeOrigin.CodeEditor)
+            {
+                CodeEditorSyncRequested?.Invoke(ConfigStore.RawJson, ConfigStore.BuildCodeDiagnostics());
+            }
+            GroupsStateChanged?.Invoke();
+        });
+    }
+
+    private void OnStoreValidationUpdated(ValidationResult res)
+    {
+        _dispatchUI(() =>
+        {
+            IsConfigValid = res.Valid;
+            SyncCollection(ValidationMessages, res.Errors.Concat(res.Warnings).ToList());
+            ValidationSummary = res.Valid
+                ? (res.Warnings.Count > 0 ? $"校驗通過（{res.Warnings.Count} 項建議）" : "設定校驗通過")
+                : $"發現 {res.Errors.Count} 項錯誤";
+            CodeEditorSyncRequested?.Invoke(ConfigStore.RawJson, ConfigStore.BuildCodeDiagnostics());
+        });
+    }
+
+    private void ApplyStatusEnvelope(StatusEnvelope env)
+    {
+        ApplyEngineStatus(env.Engine);
+        ApplyTrafficStats(env.Traffic);
+        ApplyShieldsStats(env.Shields);
+    }
+
+    private void ApplyEngineStatus(EngineStatus st)
+    {
+        IsConnected = st.Running;
+        SemanticState = st.SemanticState;
+        ActiveMode = string.IsNullOrEmpty(st.ActiveMode) ? ActiveMode : st.ActiveMode;
+        SelectedOutbound = string.IsNullOrEmpty(st.SelectedOutbound) ? SelectedOutbound : st.SelectedOutbound;
+        ShieldsLevel = string.IsNullOrEmpty(st.ShieldsLevel) ? ShieldsLevel : st.ShieldsLevel;
+        UptimeDisplay = Formatters.FormatUptime(st.UptimeSec);
+        if (!string.IsNullOrEmpty(st.MixedListen)) MixedListenDisplay = st.MixedListen;
+        LiveGroupSelections = st.GroupSelections ?? new();
+
+        StatusTitle = st.Running ? Formatters.FormatSemanticLabel(st.SemanticState, st.SelectedOutbound) : "未連線";
+        StatusSubtitle = st.Running
+            ? $"sing-box {st.CoreVersion} · 本地代理 {MixedListenDisplay} · 運行 {UptimeDisplay}"
+            : "點擊一鍵秒連，立即啟用內建 Cloudflare WARP 與系統級去廣告護盾";
+        GroupsStateChanged?.Invoke();
+    }
+
+    private void ApplyTrafficStats(TrafficStats tr)
+    {
+        UploadSpeedDisplay = Formatters.FormatSpeed(tr.UploadBytesPerSec);
+        DownloadSpeedDisplay = Formatters.FormatSpeed(tr.DownloadBytesPerSec);
+        UploadTotalDisplay = Formatters.FormatBytes(tr.UploadBytesTotal);
+        DownloadTotalDisplay = Formatters.FormatBytes(tr.DownloadBytesTotal);
+        ActiveConnections = tr.ActiveConnections;
+
+        TrafficHistory.Add(new TrafficSample(tr.UploadBytesPerSec, tr.DownloadBytesPerSec));
+        while (TrafficHistory.Count > 40)
+        {
+            TrafficHistory.RemoveAt(0);
+        }
+        TrafficHistoryUpdated?.Invoke();
+    }
+
+    private void ApplyShieldsStats(ShieldsStatsSnapshot stats)
+    {
+        TodayBlockedCount = stats.TodayBlockedCount;
+        TodaySavedTrafficDisplay = Formatters.FormatBytes(stats.TodaySavedBytes);
+        TotalBlockedCount = stats.TotalBlockedCount;
+        SyncCollection(TopBlockedDomains, stats.TopDomains);
+        SyncCollection(RecentBlockedEvents, stats.RecentEvents.AsEnumerable().Reverse().ToList());
+        if (stats.RecentEvents.Count > 0)
+        {
+            var latest = stats.RecentEvents[^1];
+            LastBlockedDomain = $"{latest.Domain} ({latest.Network.ToUpperInvariant()})";
+        }
+    }
+
+    private static void SyncCollection<T>(ObservableCollection<T> target, IList<T> items)
+    {
+        target.Clear();
+        foreach (var item in items) target.Add(item);
+    }
+}
+
+internal static class LabsExtensions
+{
+    public static bool HTTPSRewriteEnabledOrDefault(this LabsConfig? labs)
+        => labs?.HttpsRewrite?.Enabled ?? false;
+}

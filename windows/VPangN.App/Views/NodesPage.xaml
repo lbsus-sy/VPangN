@@ -1,0 +1,90 @@
+<Page
+    x:Class="VPangN.App.Views.NodesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="28,20,28,28" Spacing="18" MaxWidth="1180">
+
+            <!-- Header & Import Actions -->
+            <Grid>
+                <StackPanel>
+                    <TextBlock Text="節點庫與內建 WARP" FontSize="24" FontWeight="Bold" />
+                    <TextBlock Text="支援剪貼簿 URI、遠端訂閱、批次測速、地區旗幟自動辨識與毫秒級熱切換" Style="{StaticResource VpCaptionMutedStyle}" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Content="從剪貼簿匯入" CornerRadius="10" Click="OnImportClipboardClick" />
+                    <Button Content="匯入訂閱連結" CornerRadius="10" Click="OnImportSubscriptionClick" />
+                    <Button Content="批次測速" CornerRadius="10" Click="OnBatchPingClick" />
+                    <Button Content="＋ 新增節點" Style="{StaticResource AccentButtonStyle}" CornerRadius="10" Click="OnAddNodeClick" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Built-in Cloudflare WARP Card -->
+            <Border Style="{StaticResource VpGlassCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Width="48" Height="48" CornerRadius="14" Background="#28F59E0B" VerticalAlignment="Center">
+                        <FontIcon Glyph="&#xE774;" FontSize="22" Foreground="#F59E0B" />
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="Cloudflare WARP 內建核心節點" FontSize="16" FontWeight="SemiBold" />
+                            <Border CornerRadius="999" Padding="8,2" Background="#24F59E0B">
+                                <TextBlock Text="開箱即用 · 自動容災" FontSize="11" Foreground="#F59E0B" FontWeight="SemiBold" />
+                            </Border>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="16">
+                            <TextBlock x:Name="WarpAccountText" Text="開箱自動註冊就緒" Style="{StaticResource VpCaptionMutedStyle}" />
+                            <TextBlock x:Name="WarpEndpointText" Text="端點：engage.cloudflareclient.com:2408" Style="{StaticResource VpCaptionMutedStyle}" />
+                            <TextBlock x:Name="WarpLatencyText" Text="延遲：未測速" FontSize="12" Foreground="#10B981" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button Content="註冊 / 檢查金鑰" CornerRadius="10" Click="OnRegisterWarpClick" />
+                        <Button Content="掃描最快端點" CornerRadius="10" Click="OnScanWarpClick" />
+                        <Button Content="選用 WARP" Style="{StaticResource AccentButtonStyle}" CornerRadius="10" Click="OnSelectWarpClick" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Search & Filter Bar -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox
+                    x:Name="SearchBox"
+                    PlaceholderText="搜尋節點名稱、地區（如 HK / 日本 / US）或協議（VLESS / HY2）…"
+                    CornerRadius="10"
+                    TextChanged="OnSearchTextChanged" />
+                <TextBlock x:Name="NodeCountLabel" Grid.Column="1" Text="0 個自訂節點" VerticalAlignment="Center" Style="{StaticResource VpCaptionMutedStyle}" />
+            </Grid>
+
+            <!-- Custom Nodes List -->
+            <StackPanel x:Name="NodesListPanel" Spacing="10" />
+
+            <!-- Empty State Hint -->
+            <Border x:Name="EmptyStateCard" Style="{StaticResource VpGlassCardStyle}" Visibility="Collapsed">
+                <StackPanel Spacing="8" HorizontalAlignment="Center" Padding="12">
+                    <FontIcon Glyph="&#xE896;" FontSize="30" Foreground="{ThemeResource VpMutedText}" HorizontalAlignment="Center" />
+                    <TextBlock Text="尚未匯入自訂節點" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Text="新手可直接一鍵使用上方內建 WARP；進階玩家可點擊「從剪貼簿匯入」貼上 VLESS / VMess / Trojan / SS / Hysteria2 / TUIC / WireGuard 連結。"
+                               Style="{StaticResource VpCaptionMutedStyle}"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               MaxWidth="480" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

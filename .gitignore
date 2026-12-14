@@ -1,0 +1,41 @@
+# Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.txt
+coverage.html
+
+# VPangN runtime data & local secrets
+*.enc
+*.dpapi
+vpangn_data/
+.vpangn/
+
+# Windows / .NET (Phase 2 & 3)
+windows/**/bin/
+windows/**/obj/
+windows/VPangN.App/CoreBin/
+windows/.vs/
+*.user
+
+# Android (Phase 4)
+android/.gradle/
+android/local.properties
+android/**/build/
+android/app/libs/*.aar
+android/app/libs/*-sources.jar
+*.apk
+*.aab
+
+# Release packaging outputs (uploaded to GitHub Releases)
+dist/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

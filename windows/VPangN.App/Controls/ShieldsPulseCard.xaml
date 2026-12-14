@@ -1,0 +1,96 @@
+<UserControl
+    x:Class="VPangN.App.Controls.ShieldsPulseCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid>
+        <!-- Animated micro-glow pulse border triggered whenever an ad/tracker is blocked -->
+        <Border
+            x:Name="PulseGlowBorder"
+            CornerRadius="16"
+            BorderThickness="2"
+            BorderBrush="#34D399"
+            Background="#1A34D399"
+            Opacity="0"
+            IsHitTestVisible="False" />
+
+        <Border Style="{StaticResource VpGlassCardStyle}">
+            <StackPanel Spacing="14">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Border
+                            Width="36"
+                            Height="36"
+                            CornerRadius="10"
+                            Background="#2410B981">
+                            <FontIcon Glyph="&#xEA18;" FontSize="18" Foreground="#10B981" />
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="VPangN Shields 隱私護盾" FontSize="15" FontWeight="SemiBold" />
+                            <TextBlock x:Name="SubtitleText" Text="DNS + Route + QUIC 去廣告防護" Style="{StaticResource VpCaptionMutedStyle}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Micro-pulse live badge -->
+                    <Border
+                        x:Name="LivePulsePill"
+                        Grid.Column="1"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        CornerRadius="999"
+                        Padding="10,4"
+                        Background="#2210B981">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Ellipse x:Name="PulseDot" Width="7" Height="7" Fill="#34D399" />
+                            <TextBlock x:Name="TierBadgeText" Text="標準護盾" FontSize="11" FontWeight="SemiBold" Foreground="#10B981" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- KPI Metrics Row -->
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Background="{ThemeResource VpSubtleSurface}" CornerRadius="12" Padding="14,12">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="今日已攔截廣告" Style="{StaticResource VpCaptionMutedStyle}" />
+                            <TextBlock x:Name="BlockedCountText" Text="0" FontSize="26" FontWeight="Bold" Foreground="#10B981" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="1" Background="{ThemeResource VpSubtleSurface}" CornerRadius="12" Padding="14,12">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="預估節省流量" Style="{StaticResource VpCaptionMutedStyle}" />
+                            <TextBlock x:Name="SavedTrafficText" Text="0 B" FontSize="26" FontWeight="Bold" Foreground="#0EA5E9" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Three-tier quick toggle -->
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="BtnOff" Grid.Column="0" Content="關閉" HorizontalAlignment="Stretch" CornerRadius="10" Click="OnOffClick" />
+                    <Button x:Name="BtnStandard" Grid.Column="1" Content="標準護盾" HorizontalAlignment="Stretch" CornerRadius="10" Click="OnStandardClick" />
+                    <Button x:Name="BtnAggressive" Grid.Column="2" Content="強力護盾" HorizontalAlignment="Stretch" CornerRadius="10" Click="OnAggressiveClick" />
+                </Grid>
+
+                <!-- Recent blocked ticker -->
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE72E;" FontSize="12" Foreground="{ThemeResource VpMutedText}" />
+                    <TextBlock x:Name="LastBlockedText" Text="最近攔截：尚無攔截紀錄" Style="{StaticResource VpCaptionMutedStyle}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>
