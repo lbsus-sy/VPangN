@@ -68,7 +68,7 @@ public sealed class V11ParityIntegrationTests
             try
             {
                 Assert.True(vm.IsCoreReady);
-                Assert.Contains("1.3.1", vm.CoreVersion);
+                Assert.Contains("1.4.0", vm.CoreVersion);
                 Assert.True(vm.DisconnectOnExit);
 
                 // 0. Active Delay API returns clean structured response when disconnected
@@ -110,6 +110,12 @@ public sealed class V11ParityIntegrationTests
                 Assert.Equal(VPangNConstants.ModeChainWarp, vm.ActiveMode);
                 Assert.True(vm.WarpChainEnabled);
                 Assert.Equal(VPangNConstants.TagWarpChain, vm.SelectedOutbound);
+
+                // Audit Bug #2 regression: turning OFF ChainDetourSwitch while in ModeChainWarp MUST disable chain!
+                await vm.SetModeAsync(VPangNConstants.ModeChainWarp, chainWarp: false);
+                Assert.False(vm.WarpChainEnabled);
+                Assert.Equal(VPangNConstants.ModeCustom, vm.ActiveMode);
+                Assert.NotEqual(VPangNConstants.TagWarpChain, vm.SelectedOutbound);
 
                 await vm.SetModeAsync(VPangNConstants.ModeWarp);
                 Assert.Equal(VPangNConstants.ModeWarp, vm.ActiveMode);
@@ -165,6 +171,68 @@ public sealed class V11ParityIntegrationTests
             Assert.True(WindowsSystemProxy.Clear());
             Assert.False(WindowsSystemProxy.IsSystemProxyCurrentlyEnabled());
             Assert.True(string.IsNullOrEmpty(WindowsSystemProxy.GetEffectiveWinHttpProxy()));
+        }
+    }
+
+    [Fact]
+    public async Task WindowsAutoUpdater_VerifiesSha256AndCleansZeroWasteOnMismatch()
+    {
+        using var listener = new HttpListener();
+        int port = GetFreeTcpPort();
+        var prefix = $"http://127.0.0.1:{port}/";
+        listener.Prefixes.Add(prefix);
+        listener.Start();
+
+        var payload = Encoding.UTF8.GetBytes("VPangN v1.4.0 updater test payload");
+        var validSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
+
+        var serverTask = Task.Run(async () =>
+        {
+            while (listener.IsListening)
+            {
+                try
+                {
+                    var ctx = await listener.GetContextAsync();
+                    ctx.Response.ContentLength64 = payload.Length;
+                    await ctx.Response.OutputStream.WriteAsync(payload);
+                    ctx.Response.Close();
+                }
+                catch { break; }
+            }
+        });
+
+        try
+        {
+            var goodInfo = new UpdateInfoResponse
+            {
+                LatestVersion = "9.9.9",
+                HasUpdate = true,
+                AssetName = "VPangN-v9.9.9-windows-x64.zip",
+                AssetUrl = prefix + "good.zip",
+                AssetSha256 = validSha
+            };
+            var path = await WindowsAutoUpdater.DownloadVerifiedPackageAsync(goodInfo);
+            Assert.True(File.Exists(path));
+
+            // Bad SHA-256 must throw and leave zero temp files behind!
+            var badInfo = new UpdateInfoResponse
+            {
+                LatestVersion = "9.9.9",
+                HasUpdate = true,
+                AssetName = "VPangN-v9.9.9-windows-x64.zip",
+                AssetUrl = prefix + "bad.zip",
+                AssetSha256 = new string('0', 64)
+            };
+            await Assert.ThrowsAsync<InvalidDataException>(() => WindowsAutoUpdater.DownloadVerifiedPackageAsync(badInfo));
+            Assert.False(File.Exists(Path.Combine(WindowsAutoUpdater.UpdateTempRoot, "VPangN-v9.9.9-windows-x64.zip")));
+            Assert.False(File.Exists(Path.Combine(WindowsAutoUpdater.UpdateTempRoot, "VPangN-v9.9.9-windows-x64.zip.part")));
+        }
+        finally
+        {
+            listener.Stop();
+            WindowsAutoUpdater.CleanupTempUpdates();
+            Assert.False(Directory.Exists(WindowsAutoUpdater.UpdateTempRoot));
+            try { await serverTask; } catch { }
         }
     }
 

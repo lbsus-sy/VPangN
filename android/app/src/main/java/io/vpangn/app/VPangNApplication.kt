@@ -1,6 +1,7 @@
 package io.vpangn.app
 
 import android.app.Application
+import io.vpangn.app.data.AndroidApkUpdater
 import io.vpangn.app.data.CoreBridgeInterface
 import io.vpangn.app.data.CoreEventListener
 import io.vpangn.app.data.LibboxCoreBridge
@@ -66,6 +67,8 @@ class VPangNApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // Zero-waste storage hygiene: automatically remove any previously downloaded update APK on startup
+        AndroidApkUpdater.cleanupUpdateCache(this)
     }
 
     fun attachVpnService(

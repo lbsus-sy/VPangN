@@ -764,3 +764,20 @@ data class ClearCacheResponse(
     @SerialName("removed_files") val removedFiles: Int = 0,
     val status: EngineStatus = EngineStatus()
 )
+
+@Serializable
+data class UpdateInfo(
+    @SerialName("current_version") val currentVersion: String = "",
+    @SerialName("latest_version") val latestVersion: String = "",
+    @SerialName("has_update") val hasUpdate: Boolean = false,
+    val platform: String = "android",
+    @SerialName("release_name") val releaseName: String = "",
+    @SerialName("release_url") val releaseUrl: String = "",
+    @SerialName("release_notes") val releaseNotes: String = "",
+    @SerialName("published_at") val publishedAt: String = "",
+    @SerialName("asset_name") val assetName: String = "",
+    @SerialName("asset_url") val assetUrl: String = "",
+    @SerialName("asset_size_bytes") val assetSizeBytes: Long = 0,
+    @SerialName("asset_sha256") val assetSha256: String = "",
+    @SerialName("checked_at") val checkedAt: String = ""
+)

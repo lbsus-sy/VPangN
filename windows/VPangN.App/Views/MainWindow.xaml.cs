@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using VPangN.CoreClient.Models;
+using VPangN.CoreClient.ViewModels;
 using Windows.Graphics;
 using Windows.UI;
 using WinRT.Interop;
@@ -211,8 +212,21 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private bool _updateBannerDismissed;
+
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(MainViewModel.UploadSpeedDisplay)
+            or nameof(MainViewModel.DownloadSpeedDisplay)
+            or nameof(MainViewModel.UploadTotalDisplay)
+            or nameof(MainViewModel.DownloadTotalDisplay)
+            or nameof(MainViewModel.UptimeDisplay)
+            or nameof(MainViewModel.ActiveConnections)
+            or nameof(MainViewModel.ActiveDelayLastUpdatedDisplay))
+        {
+            return;
+        }
+
         var vm = App.ViewModel;
         SplashStatusLabel.Text = vm.StatusBannerMessage;
         TitleStatusText.Text = vm.StatusBannerMessage;
@@ -232,10 +246,32 @@ public sealed partial class MainWindow : Window
         GlobalErrorBar.IsOpen = !string.IsNullOrEmpty(vm.LastError);
         GlobalErrorBar.Message = vm.LastError ?? string.Empty;
 
+        if (vm.HasAvailableUpdate && !_updateBannerDismissed)
+        {
+            UpdateAvailableBar.IsOpen = true;
+            UpdateAvailableBar.Message = vm.UpdateStatusSummary;
+            BtnBannerApplyUpdate.IsEnabled = !vm.IsDownloadingUpdate;
+            BtnBannerApplyUpdate.Content = vm.IsDownloadingUpdate ? $"下載中 {vm.UpdateDownloadProgress:0}%" : "立即無感更新";
+        }
+        else if (!vm.HasAvailableUpdate)
+        {
+            UpdateAvailableBar.IsOpen = false;
+        }
+
         if (vm.IsCoreReady)
         {
             DismissSplash();
         }
+    }
+
+    private async void OnBannerApplyUpdateClick(object sender, RoutedEventArgs e)
+    {
+        await App.ViewModel.DownloadAndApplyUpdateAsync();
+    }
+
+    private void OnUpdateBannerClosed(InfoBar sender, object args)
+    {
+        _updateBannerDismissed = true;
     }
 
     private void ConfigureTrayIcon(string semanticState)

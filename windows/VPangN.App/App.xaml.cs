@@ -87,7 +87,17 @@ public partial class App : Application
             ManageWindowsSystemProxy = true
         };
 
+        // Sweep any leftover temporary update ZIPs/scripts from prior sessions (zero storage waste)
+        WindowsAutoUpdater.CleanupTempUpdates();
+
         ViewModel.ReconnectCoreRequested = ConnectCoreAsync;
+        ViewModel.PrepareAppExitForUpdateRequested = async () =>
+        {
+            if (MainWin is not null)
+            {
+                await MainWin.ExitApplicationGracefullyAsync();
+            }
+        };
 
         bool startMinimized = cmdArgs.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
 

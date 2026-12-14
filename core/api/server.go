@@ -19,13 +19,14 @@ import (
 	"github.com/vpangn/vpangn/core/parser"
 	"github.com/vpangn/vpangn/core/schema"
 	"github.com/vpangn/vpangn/core/shields"
+	"github.com/vpangn/vpangn/core/updater"
 	"github.com/vpangn/vpangn/core/warp"
 )
 
 const (
 	ProductName    = "VPangN"
 	ProductSlogan  = "唯鵬鵬"
-	CoreAPIVersion = "1.3.1"
+	CoreAPIVersion = "1.4.0"
 )
 
 // ServerOptions configures VPangN's local HTTP REST + WebSocket control server.
@@ -117,6 +118,9 @@ func NewServer(opts ServerOptions) (*Server, error) {
 	if warpScanner == nil {
 		warpScanner = warp.NewScanner()
 	}
+
+	// Auto-prune orphaned fallback cache-*.db & leftover update temp files on startup (zero storage bloat)
+	_, _ = updater.CleanupOrphanCacheFiles(dataDir)
 
 	cfg := opts.InitialConfig
 	if cfg == nil {
@@ -363,6 +367,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/system/proxy", s.withAuth(s.handleSetSystemProxy))
 	mux.HandleFunc("POST /api/v1/system/reset-network", s.withAuth(s.handleResetNetwork))
 	mux.HandleFunc("POST /api/v1/system/clear-cache", s.withAuth(s.handleClearCache))
+	mux.HandleFunc("GET /api/v1/system/update-check", s.withAuth(s.handleCheckUpdate))
 
 	mux.HandleFunc("GET /api/v1/logs", s.withAuth(s.handleGetLogs))
 	mux.HandleFunc("DELETE /api/v1/logs", s.withAuth(s.handleClearLogs))

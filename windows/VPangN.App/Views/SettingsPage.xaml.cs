@@ -38,6 +38,16 @@ public sealed partial class SettingsPage : Page
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(MainViewModel.UploadSpeedDisplay)
+            or nameof(MainViewModel.DownloadSpeedDisplay)
+            or nameof(MainViewModel.UploadTotalDisplay)
+            or nameof(MainViewModel.DownloadTotalDisplay)
+            or nameof(MainViewModel.UptimeDisplay)
+            or nameof(MainViewModel.ActiveConnections)
+            or nameof(MainViewModel.ActiveDelayLastUpdatedDisplay))
+        {
+            return;
+        }
         RefreshUI();
     }
 
@@ -83,6 +93,15 @@ public sealed partial class SettingsPage : Page
         DisconnectOnExitSwitch.IsOn = _vm.DisconnectOnExit;
         AutoStartSwitch.IsOn = _vm.AutoStartEnabled;
         BtnClearCache.IsEnabled = !_vm.IsBusy;
+
+        UpdateStatusLabel.Text = _vm.UpdateStatusSummary;
+        BtnCheckUpdate.IsEnabled = !_vm.IsCheckingUpdate && !_vm.IsDownloadingUpdate;
+        BtnCheckUpdate.Content = _vm.IsCheckingUpdate ? "檢查中…" : "檢查更新";
+        BtnApplyUpdate.Visibility = _vm.HasAvailableUpdate ? Visibility.Visible : Visibility.Collapsed;
+        BtnApplyUpdate.IsEnabled = !_vm.IsDownloadingUpdate;
+        BtnApplyUpdate.Content = _vm.IsDownloadingUpdate ? $"下載中 {_vm.UpdateDownloadProgress:0}%" : "⬇ 立即覆蓋更新";
+        UpdateProgressBar.Visibility = _vm.IsDownloadingUpdate ? Visibility.Visible : Visibility.Collapsed;
+        UpdateProgressBar.Value = _vm.UpdateDownloadProgress;
 
         BtnStartService.IsEnabled = _vm.WindowsServiceInstalled && !_vm.WindowsServiceRunning && !_vm.IsBusy;
         BtnStopService.IsEnabled = _vm.WindowsServiceRunning && !_vm.IsBusy;
@@ -195,5 +214,15 @@ public sealed partial class SettingsPage : Page
     private async void OnRefreshSystemClick(object sender, RoutedEventArgs e)
     {
         if (_vm is not null) await _vm.RefreshSystemStatusAsync();
+    }
+
+    private async void OnCheckUpdateClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is not null) await _vm.CheckForUpdatesAsync(silent: false);
+    }
+
+    private async void OnApplyUpdateClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is not null) await _vm.DownloadAndApplyUpdateAsync();
     }
 }

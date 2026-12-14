@@ -22,6 +22,7 @@ import io.vpangn.app.data.models.RuleMatchResult
 import io.vpangn.app.data.models.ShieldsStatsSnapshot
 import io.vpangn.app.data.models.SubscriptionConfig
 import io.vpangn.app.data.models.TrafficStats
+import io.vpangn.app.data.models.UpdateInfo
 import io.vpangn.app.data.models.VPangNConfig
 import io.vpangn.app.data.models.VPangNConstants
 import kotlinx.coroutines.CoroutineScope
@@ -77,7 +78,13 @@ data class VPangNUiState(
     val perAppPolicy: PerAppPolicy = PerAppPolicy(),
     val installedApps: List<InstalledAppItem> = emptyList(),
     val dynamicColorEnabled: Boolean = true,
-    val themeMode: AppThemeMode = AppThemeMode.SYSTEM
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val isCheckingUpdate: Boolean = false,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadProgress: Float = 0f,
+    val updateStatusSummary: String = "啟動時自動偵測新版 APK（安裝後自動刪除，零空間浪費）",
+    val availableUpdate: UpdateInfo? = null,
+    val updateBannerDismissed: Boolean = false
 )
 
 /**
@@ -90,6 +97,9 @@ class VPangNViewModel(
     private val onSavePerAppPolicy: (PerAppPolicy) -> Unit = {},
     private val loadAppsProvider: (Boolean) -> List<InstalledAppItem> = { emptyList() },
     initialPerAppPolicy: PerAppPolicy = PerAppPolicy(),
+    private val currentAppVersion: String = "1.4.0",
+    private val onDownloadAndInstallApk: (suspend (UpdateInfo, (Long, Long) -> Unit) -> Unit)? = null,
+    private val onCleanupUpdateCache: () -> Pair<Int, Long> = { 0 to 0L },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 ) {
     val configStore = BidirectionalConfigStore()
@@ -130,6 +140,11 @@ class VPangNViewModel(
                         warpEndpoint = "${cfg.warp.endpoint.address}:${cfg.warp.endpoint.port}",
                         editingNodeIndex = if (cfg.nodes.isNotEmpty()) 0 else -1
                     )
+                }
+                // Silently check GitHub Releases for newer Android APK after startup settles
+                scope.launch {
+                    delay(4_000L)
+                    checkForUpdates(silent = true)
                 }
             } catch (ex: Exception) {
                 _uiState.update {
@@ -307,15 +322,22 @@ class VPangNViewModel(
     }
 
     fun setConnectionMode(mode: String, chainWarp: Boolean? = null) {
-        val wantsChain = mode == VPangNConstants.MODE_CHAIN_WARP || chainWarp == true
-        val wantsCustom = mode == VPangNConstants.MODE_CUSTOM || wantsChain
+        // Respect explicit chainWarp == false when turning OFF the Chain Detour switch!
+        val wantsChain = chainWarp ?: (mode == VPangNConstants.MODE_CHAIN_WARP)
+        val effectiveMode = if (wantsChain) {
+            VPangNConstants.MODE_CHAIN_WARP
+        } else if (mode == VPangNConstants.MODE_CHAIN_WARP) {
+            if (configStore.currentConfig.nodes.any { it.enabled }) VPangNConstants.MODE_CUSTOM else VPangNConstants.MODE_WARP
+        } else {
+            mode
+        }
+        val wantsCustom = effectiveMode == VPangNConstants.MODE_CUSTOM || wantsChain
         if (wantsCustom && configStore.currentConfig.nodes.none { it.enabled }) {
             _uiState.update {
                 it.copy(errorMessage = "尚未匯入任何自訂節點：請先至「節點庫」匯入節點連結或訂閱後再切換。")
             }
             return
         }
-        val effectiveMode = if (wantsChain) VPangNConstants.MODE_CHAIN_WARP else mode
         val prevChainEnabled = configStore.currentConfig.warp.chainDetour.enabled
         val prevUpstream = configStore.currentConfig.warp.chainDetour.upstreamTag
         val currentSelected = _uiState.value.engine.selectedOutbound.ifBlank {
@@ -422,12 +444,15 @@ class VPangNViewModel(
         scope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null, statusBanner = "正在清除快取、規則集與重設狀態…") }
             try {
+                val (apkRemoved, apkFreed) = onCleanupUpdateCache()
                 val res = core.clearCache()
                 if (res.wasRunning) {
                     onStopVpnRequested()
                 }
                 val cfg = core.getConfig()
                 configStore.loadFromCore(cfg)
+                val totalRemoved = res.removedFiles + apkRemoved
+                val totalFreed = res.freedBytes + apkFreed
                 _uiState.update {
                     it.copy(
                         engine = res.status,
@@ -435,12 +460,104 @@ class VPangNViewModel(
                         activeRealDelayMs = 0,
                         activeRealDelayDisplay = "-- ms",
                         isBusy = false,
-                        statusBanner = "快取已清除（移除 ${res.removedFiles} 個快取檔，釋放 ${Formatters.formatBytes(res.freedBytes)}）",
+                        statusBanner = "快取已清除（移除 $totalRemoved 個快取檔，釋放 ${Formatters.formatBytes(totalFreed)}）",
                         errorMessage = null
                     )
                 }
             } catch (ex: Exception) {
                 _uiState.update { it.copy(isBusy = false, errorMessage = "清除快取失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        _uiState.update { it.copy(updateBannerDismissed = true) }
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        if (_uiState.value.isCheckingUpdate) return
+        scope.launch {
+            _uiState.update {
+                it.copy(
+                    isCheckingUpdate = true,
+                    updateStatusSummary = if (silent) it.updateStatusSummary else "正在向 GitHub Releases 檢查新版 APK…"
+                )
+            }
+            try {
+                val info = core.checkUpdate(currentAppVersion)
+                val sizeLabel = if (info.assetSizeBytes > 0) "（${Formatters.formatBytes(info.assetSizeBytes)}）" else ""
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        availableUpdate = info,
+                        updateBannerDismissed = if (silent) it.updateBannerDismissed else false,
+                        updateStatusSummary = if (info.hasUpdate) {
+                            "發現新版本 v${info.latestVersion}$sizeLabel！下載安裝後將於下次啟動自動刪除安裝檔"
+                        } else {
+                            "目前已是最新版本 v${info.currentVersion.ifBlank { currentAppVersion }}"
+                        },
+                        statusBanner = if (!silent && info.hasUpdate) "發現新版 VPangN v${info.latestVersion}" else if (!silent) "目前已是最新版本" else it.statusBanner,
+                        errorMessage = if (silent) it.errorMessage else null
+                    )
+                }
+            } catch (ex: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        updateStatusSummary = if (silent) it.updateStatusSummary else "檢查更新失敗：${ex.message}",
+                        errorMessage = if (silent) it.errorMessage else "檢查更新失敗：${ex.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val info = _uiState.value.availableUpdate ?: return
+        if (!info.hasUpdate || _uiState.value.isDownloadingUpdate) return
+        val installer = onDownloadAndInstallApk ?: return
+
+        scope.launch {
+            _uiState.update {
+                it.copy(
+                    isDownloadingUpdate = true,
+                    updateDownloadProgress = 0f,
+                    updateStatusSummary = "正在下載 v${info.latestVersion} APK（驗證 SHA-256）…",
+                    errorMessage = null
+                )
+            }
+            try {
+                installer(info) { downloaded, total ->
+                    val pct = if (total > 0) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                    _uiState.update {
+                        it.copy(
+                            updateDownloadProgress = pct,
+                            updateStatusSummary = if (total > 0) {
+                                "下載 v${info.latestVersion}：${(pct * 100).toInt()}%（${Formatters.formatBytes(downloaded)} / ${Formatters.formatBytes(total)}）"
+                            } else {
+                                "下載 v${info.latestVersion}：${Formatters.formatBytes(downloaded)}"
+                            }
+                        )
+                    }
+                }
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateDownloadProgress = 1f,
+                        updateStatusSummary = "SHA-256 校驗通過，已開啟系統安裝程式（下次啟動自動清除暫存 APK）",
+                        statusBanner = "請確認安裝新版 VPangN v${info.latestVersion}"
+                    )
+                }
+            } catch (ex: Exception) {
+                onCleanupUpdateCache()
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateDownloadProgress = 0f,
+                        updateStatusSummary = "下載更新失敗（已自動清理暫存檔）：${ex.message}",
+                        errorMessage = "下載更新失敗：${ex.message}"
+                    )
+                }
             }
         }
     }

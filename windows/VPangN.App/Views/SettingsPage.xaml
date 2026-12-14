@@ -232,6 +232,30 @@
                 </Grid>
             </Border>
 
+            <!-- Dynamic Zero-Waste Auto-Updater Card -->
+            <Border Style="{StaticResource VpGlassCardStyle}">
+                <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="3">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE895;" FontSize="16" Foreground="#0EA5E9" />
+                                <TextBlock Text="線上版本更新（零空間浪費原位覆蓋）" FontSize="15" FontWeight="SemiBold" />
+                            </StackPanel>
+                            <TextBlock x:Name="UpdateStatusLabel" Text="啟動時自動偵測最新版本（更新完成後自動刪除暫存壓縮檔與過時元件）" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button x:Name="BtnCheckUpdate" Content="檢查更新" CornerRadius="10" Click="OnCheckUpdateClick" />
+                            <Button x:Name="BtnApplyUpdate" Content="⬇ 立即覆蓋更新" Style="{StaticResource AccentButtonStyle}" CornerRadius="10" Visibility="Collapsed" Click="OnApplyUpdateClick" />
+                        </StackPanel>
+                    </Grid>
+                    <ProgressBar x:Name="UpdateProgressBar" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+
             <!-- Brand About Card: VPangN · 唯鵬鵬 -->
             <Border Style="{StaticResource VpGlassCardStyle}">
                 <Grid ColumnSpacing="20">

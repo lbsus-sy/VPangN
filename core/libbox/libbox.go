@@ -374,6 +374,15 @@ func (c *VPangNCore) UpdateDefaultInterface(interfaceName string, interfaceIndex
 	}
 }
 
+// CheckUpdateJSON dynamically queries GitHub Releases for the latest Android APK update.
+func (c *VPangNCore) CheckUpdateJSON(currentVersion string) (string, error) {
+	q := "?platform=android"
+	if strings.TrimSpace(currentVersion) != "" {
+		q += "&current=" + url.QueryEscape(strings.TrimSpace(currentVersion))
+	}
+	return c.dispatch(http.MethodGet, "/api/v1/system/update-check"+q, "")
+}
+
 // Shutdown stops the proxy core and releases all background goroutines cleanly.
 func (c *VPangNCore) Shutdown() error {
 	c.mu.Lock()

@@ -126,6 +126,8 @@ public sealed class CoreProcessManager : IDisposable
         throw new TimeoutException($"Timed out waiting for vpangn-core.exe health check: {lastErr?.Message}");
     }
 
+    public const string ExpectedCoreVersion = "1.4.0";
+
     private async Task<bool> TryReattachExistingAsync(CancellationToken ct)
     {
         if (!File.Exists(RuntimeLockPath)) return false;
@@ -161,6 +163,18 @@ public sealed class CoreProcessManager : IDisposable
             var health = await client.GetHealthAsync(probeCts.Token).ConfigureAwait(false);
             if (string.Equals(health.Status, "ok", StringComparison.OrdinalIgnoreCase))
             {
+                // If an older core binary is lingering while disconnected (e.g. right after an upgrade),
+                // gracefully replace it with the freshly bundled vpangn-core.exe!
+                if (!string.Equals(health.Version, ExpectedCoreVersion, StringComparison.OrdinalIgnoreCase))
+                {
+                    var st = await client.GetStatusAsync(probeCts.Token).ConfigureAwait(false);
+                    if (!st.Engine.Running)
+                    {
+                        TryKillPid(info.Pid);
+                        TryDeleteFile(RuntimeLockPath);
+                        return false;
+                    }
+                }
                 BaseUrl = info.BaseUrl;
                 AuthToken = info.Token;
                 _attachedPid = info.Pid;

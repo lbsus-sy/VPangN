@@ -41,6 +41,7 @@ import io.vpangn.app.data.models.StatusEnvelope
 import io.vpangn.app.data.models.SubscriptionConfig
 import io.vpangn.app.data.models.TrafficStats
 import io.vpangn.app.data.models.UpdateAllSubscriptionsResponse
+import io.vpangn.app.data.models.UpdateInfo
 import io.vpangn.app.data.models.UpdateSubscriptionResponse
 import io.vpangn.app.data.models.VPangNConfig
 import io.vpangn.app.data.models.VPangNConstants
@@ -208,6 +209,17 @@ private class FakeCoreBridge : CoreBridgeInterface {
         status = status.copy(running = false, semanticState = VPangNConstants.SEMANTIC_DISCONNECTED)
         return ClearCacheResponse(cleared = true, wasRunning = wasRunning, freedBytes = 8192, removedFiles = 3, status = status)
     }
+    override suspend fun checkUpdate(currentVersion: String): UpdateInfo =
+        UpdateInfo(
+            currentVersion = currentVersion,
+            latestVersion = "1.5.0",
+            hasUpdate = true,
+            platform = "android",
+            releaseName = "VPangN（唯鵬鵬）v1.5.0",
+            assetName = "VPangN-v1.5.0-android.apk",
+            assetUrl = "https://example.invalid/VPangN-v1.5.0-android.apk",
+            assetSizeBytes = 54_000_000L
+        )
     override fun updateDefaultInterface(interfaceName: String, interfaceIndex: Int) {}
     override fun shutdown() {}
 }
@@ -546,5 +558,46 @@ class VPangNAndroidUnitTests {
         vm.clearCache()
         advanceUntilIdle()
         assertTrue(vm.uiState.value.statusBanner.contains("3 個快取檔"))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun v14Parity_DynamicUpdaterAndChainDetourOffFix() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fakeCore = FakeCoreBridge()
+        var cleanedUp = false
+        val vm = VPangNViewModel(
+            core = fakeCore,
+            currentAppVersion = "1.4.0",
+            onCleanupUpdateCache = { cleanedUp = true; 1 to 4096L },
+            scope = TestScope(dispatcher)
+        )
+
+        vm.initialize()
+        advanceUntilIdle()
+
+        // Dynamic update check detects newer Android APK
+        vm.checkForUpdates(silent = false)
+        advanceUntilIdle()
+        assertEquals(true, vm.uiState.value.availableUpdate?.hasUpdate)
+        assertEquals("1.5.0", vm.uiState.value.availableUpdate?.latestVersion)
+        assertEquals("VPangN-v1.5.0-android.apk", vm.uiState.value.availableUpdate?.assetName)
+
+        // Turning OFF ChainDetourSwitch while in MODE_CHAIN_WARP MUST disable chain!
+        vm.importSubscription("https://example.com/sub", "極速機場")
+        advanceUntilIdle()
+        vm.setConnectionMode(VPangNConstants.MODE_CHAIN_WARP)
+        advanceUntilIdle()
+        assertTrue(vm.configState.value.config.warp.chainDetour.enabled)
+
+        vm.setConnectionMode(VPangNConstants.MODE_CHAIN_WARP, chainWarp = false)
+        advanceUntilIdle()
+        assertFalse(vm.configState.value.config.warp.chainDetour.enabled)
+        assertEquals(VPangNConstants.MODE_CUSTOM, vm.configState.value.config.meta.activeMode)
+
+        // ClearCache also sweeps Android APK update cache
+        vm.clearCache()
+        advanceUntilIdle()
+        assertTrue(cleanedUp)
     }
 }

@@ -124,6 +124,7 @@
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <InfoBar
@@ -135,7 +136,20 @@
                     Severity="Error"
                     Title="操作提示"
                     CloseButtonClick="OnGlobalErrorClosed" />
-                <Frame x:Name="ContentFrame" Grid.Row="1" />
+                <InfoBar
+                    x:Name="UpdateAvailableBar"
+                    Grid.Row="1"
+                    Margin="24,8,24,0"
+                    IsOpen="False"
+                    IsClosable="True"
+                    Severity="Informational"
+                    Title="發現新版本 VPangN（唯鵬鵬）"
+                    CloseButtonClick="OnUpdateBannerClosed">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="BtnBannerApplyUpdate" Content="立即無感更新" Style="{StaticResource AccentButtonStyle}" Click="OnBannerApplyUpdateClick" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+                <Frame x:Name="ContentFrame" Grid.Row="2" />
             </Grid>
         </NavigationView>
 

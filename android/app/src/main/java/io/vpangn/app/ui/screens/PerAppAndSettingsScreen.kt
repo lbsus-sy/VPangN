@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -285,6 +287,50 @@ fun PerAppAndSettingsScreen(
                                 checked = configState.config.labs.httpsRewrite.enabled,
                                 onCheckedChange = { viewModel.toggleLabsHttpsRewrite(it) }
                             )
+                        }
+                    }
+                }
+
+                // Dynamic Zero-Waste APK Auto-Updater Card
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("線上版本更新（零空間浪費）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = uiState.updateStatusSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (uiState.isDownloadingUpdate) {
+                                LinearProgressIndicator(
+                                    progress = { uiState.updateDownloadProgress },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = { viewModel.checkForUpdates(silent = false) },
+                                    enabled = !uiState.isCheckingUpdate && !uiState.isDownloadingUpdate,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(if (uiState.isCheckingUpdate) "檢查中…" else "檢查更新")
+                                }
+                                if (uiState.availableUpdate?.hasUpdate == true) {
+                                    Button(
+                                        onClick = { viewModel.downloadAndInstallUpdate() },
+                                        enabled = !uiState.isDownloadingUpdate,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            if (uiState.isDownloadingUpdate) "下載中 ${(uiState.updateDownloadProgress * 100).toInt()}%"
+                                            else "下載並安裝"
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -203,7 +204,46 @@ fun DashboardScreen(
             }
         }
 
-        // Hero Connect Card with Hiddify-style Live Speed + Real Delay Bar (Manual + 60s Auto-Refresh)
+        val availUpdate = uiState.availableUpdate
+        if (availUpdate?.hasUpdate == true && !uiState.updateBannerDismissed) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "發現新版本 v${availUpdate.latestVersion}",
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = uiState.updateStatusSummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { viewModel.downloadAndInstallUpdate() },
+                            enabled = !uiState.isDownloadingUpdate
+                        ) {
+                            Text(if (uiState.isDownloadingUpdate) "${(uiState.updateDownloadProgress * 100).toInt()}%" else "更新")
+                        }
+                        IconButton(onClick = { viewModel.dismissUpdateBanner() }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "暫時略過")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Hero Connect Card with Live Speed + Real Delay Bar (Manual + 60s Auto-Refresh)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -426,7 +466,7 @@ fun DashboardScreen(
                             checked = cfg.warp.chainDetour.enabled,
                             onCheckedChange = { enabled ->
                                 viewModel.setConnectionMode(
-                                    if (enabled) VPangNConstants.MODE_CHAIN_WARP else cfg.meta.activeMode,
+                                    if (enabled) VPangNConstants.MODE_CHAIN_WARP else VPangNConstants.MODE_CUSTOM,
                                     chainWarp = enabled
                                 )
                             }
@@ -436,7 +476,7 @@ fun DashboardScreen(
             }
         }
 
-        // Clean Hiddify-style Profile Selector (2-Column Cards — Zero Clutter!)
+        // Clean Profile Selector (2-Column Cards — Zero Clutter!)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(

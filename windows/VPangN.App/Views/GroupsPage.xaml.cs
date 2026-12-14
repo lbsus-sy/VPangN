@@ -132,23 +132,37 @@ public sealed partial class GroupsPage : Page
         header.Children.Add(pill);
         root.Children.Add(header);
 
-        // Selectable member buttons (wrap nicely in VariableSizedWrapGrid / horizontal StackPanel rows)
+        // Selectable member buttons inside horizontal scroll container so long node/sub names never clip
         var members = group.Members.ToList();
         if (group.Tag == VPangNConstants.TagProxySelect && _vm is not null)
         {
+            foreach (var sub in _vm.Subscriptions)
+            {
+                if (sub.NodeCount > 0)
+                {
+                    var autoTag = string.IsNullOrWhiteSpace(sub.AutoGroupTag)
+                        ? $"sub-auto-{(sub.Id.Length > 12 ? sub.Id[..12] : sub.Id)}"
+                        : sub.AutoGroupTag;
+                    if (!members.Contains(autoTag)) members.Insert(Math.Min(1, members.Count), autoTag);
+                }
+            }
             foreach (var n in _vm.Nodes.Where(x => x.Enabled))
             {
                 if (!members.Contains(n.Tag)) members.Add(n.Tag);
             }
         }
 
-        var wrap = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var member in members.Take(6))
+        var wrap = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Padding = new Thickness(0, 0, 0, 4) };
+        foreach (var member in members.Take(16))
         {
-            bool isSelected = string.Equals(activeSel, member, StringComparison.OrdinalIgnoreCase);
+            var capturedMember = member;
+            bool isSelected = string.Equals(activeSel, capturedMember, StringComparison.OrdinalIgnoreCase);
+            var label = _vm is not null
+                ? VPangN.CoreClient.Services.Formatters.FormatOutboundLabel(capturedMember, _vm.Subscriptions)
+                : capturedMember;
             var btn = new Button
             {
-                Content = member,
+                Content = label,
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(12, 6, 12, 6),
                 FontSize = 12,
@@ -162,11 +176,17 @@ public sealed partial class GroupsPage : Page
             };
             btn.Click += async (_, _) =>
             {
-                if (_vm is not null) await _vm.SelectGroupOutboundAsync(group.Tag, member);
+                if (_vm is not null) await _vm.SelectGroupOutboundAsync(group.Tag, capturedMember);
             };
             wrap.Children.Add(btn);
         }
-        root.Children.Add(wrap);
+        var scroller = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = wrap
+        };
+        root.Children.Add(scroller);
 
         return new Border
         {

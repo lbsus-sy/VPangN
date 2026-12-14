@@ -269,6 +269,23 @@ public sealed class ClearCacheResponse
     [JsonPropertyName("status")] public EngineStatus Status { get; set; } = new();
 }
 
+public sealed class UpdateInfoResponse
+{
+    [JsonPropertyName("current_version")] public string CurrentVersion { get; set; } = string.Empty;
+    [JsonPropertyName("latest_version")] public string LatestVersion { get; set; } = string.Empty;
+    [JsonPropertyName("has_update")] public bool HasUpdate { get; set; }
+    [JsonPropertyName("platform")] public string Platform { get; set; } = "windows";
+    [JsonPropertyName("release_name")] public string ReleaseName { get; set; } = string.Empty;
+    [JsonPropertyName("release_url")] public string ReleaseUrl { get; set; } = string.Empty;
+    [JsonPropertyName("release_notes")] public string ReleaseNotes { get; set; } = string.Empty;
+    [JsonPropertyName("published_at")] public string PublishedAt { get; set; } = string.Empty;
+    [JsonPropertyName("asset_name")] public string? AssetName { get; set; }
+    [JsonPropertyName("asset_url")] public string? AssetUrl { get; set; }
+    [JsonPropertyName("asset_size_bytes")] public long AssetSizeBytes { get; set; }
+    [JsonPropertyName("asset_sha256")] public string? AssetSha256 { get; set; }
+    [JsonPropertyName("checked_at")] public string CheckedAt { get; set; } = string.Empty;
+}
+
 public sealed class NodeCountActionResponse
 {
     [JsonPropertyName("removed")] public int Removed { get; set; }

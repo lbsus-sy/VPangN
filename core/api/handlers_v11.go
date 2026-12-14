@@ -18,6 +18,7 @@ import (
 	"github.com/vpangn/vpangn/core/engine"
 	"github.com/vpangn/vpangn/core/parser"
 	"github.com/vpangn/vpangn/core/schema"
+	"github.com/vpangn/vpangn/core/updater"
 	"github.com/vpangn/vpangn/core/warp"
 )
 
@@ -674,6 +675,12 @@ func (s *Server) handleClearCache(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Clean any leftover update staging files / orphan fallback caches
+	if orphanRemoved, orphanFreed := updater.CleanupOrphanCacheFiles(s.dataDir); orphanRemoved > 0 {
+		removedFiles += orphanRemoved
+		freedBytes += orphanFreed
+	}
+
 	// Reset cached rule counts & ETags so next Shields sync fetches cleanly
 	s.mu.Lock()
 	for i := range s.cfg.Shields.Lists {
@@ -819,4 +826,22 @@ func (s *Server) handleGetConnections(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"connections": s.engine.ActiveConnections(),
 	})
+}
+
+func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
+	platform := strings.TrimSpace(r.URL.Query().Get("platform"))
+	current := strings.TrimSpace(r.URL.Query().Get("current"))
+	if current == "" {
+		current = CoreAPIVersion
+	}
+	info, err := updater.CheckLatest(r.Context(), updater.CheckOptions{
+		CurrentVersion: current,
+		Platform:       platform,
+		ProxyClient:    s.proxyFallbackHTTPClient(),
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("檢查更新失敗: %v", err))
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
 }

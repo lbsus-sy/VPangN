@@ -28,6 +28,7 @@ import io.vpangn.app.data.models.SpeedTestNodesResponse
 import io.vpangn.app.data.models.StatusEnvelope
 import io.vpangn.app.data.models.TrafficStats
 import io.vpangn.app.data.models.UpdateAllSubscriptionsResponse
+import io.vpangn.app.data.models.UpdateInfo
 import io.vpangn.app.data.models.UpdateSubscriptionResponse
 import io.vpangn.app.data.models.VPangNConfig
 import io.vpangn.app.data.models.VPangNConstants
@@ -97,6 +98,7 @@ interface CoreBridgeInterface {
     suspend fun setTun(enabled: Boolean, strictRoute: Boolean, preventDnsLeak: Boolean): EngineStatus
     suspend fun resetNetwork(): NetworkRecoveryEvent
     suspend fun clearCache(): ClearCacheResponse
+    suspend fun checkUpdate(currentVersion: String): UpdateInfo
     fun updateDefaultInterface(interfaceName: String, interfaceIndex: Int)
     fun shutdown()
 }
@@ -317,6 +319,10 @@ class LibboxCoreBridge(
 
     override suspend fun clearCache(): ClearCacheResponse = withContext(Dispatchers.IO) {
         json.decodeFromString(ClearCacheResponse.serializer(), core.clearCacheJSON())
+    }
+
+    override suspend fun checkUpdate(currentVersion: String): UpdateInfo = withContext(Dispatchers.IO) {
+        json.decodeFromString(UpdateInfo.serializer(), core.checkUpdateJSON(currentVersion))
     }
 
     override fun updateDefaultInterface(interfaceName: String, interfaceIndex: Int) {

@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import io.vpangn.app.data.AndroidApkUpdater
 import io.vpangn.app.data.PerAppRepository
 import io.vpangn.app.data.models.VPangNConstants
 import io.vpangn.app.ui.screens.DashboardScreen
@@ -116,6 +117,12 @@ class MainActivity : ComponentActivity() {
             onSavePerAppPolicy = { perAppRepo.savePolicy(it) },
             loadAppsProvider = { includeSys -> perAppRepo.loadInstalledApps(includeSys) },
             initialPerAppPolicy = perAppRepo.loadPolicy(),
+            currentAppVersion = BuildConfig.VERSION_NAME,
+            onDownloadAndInstallApk = { updateInfo, onProgress ->
+                val apkFile = AndroidApkUpdater.downloadAndVerifyApk(this@MainActivity, updateInfo, onProgress)
+                AndroidApkUpdater.launchPackageInstaller(this@MainActivity, apkFile)
+            },
+            onCleanupUpdateCache = { AndroidApkUpdater.cleanupUpdateCache(this@MainActivity) },
             scope = lifecycleScope
         )
         viewModel.initialize()

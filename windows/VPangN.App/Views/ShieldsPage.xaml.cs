@@ -32,7 +32,20 @@ public sealed partial class ShieldsPage : Page
         if (_vm is not null) _vm.PropertyChanged -= OnVmChanged;
     }
 
-    private void OnVmChanged(object? sender, PropertyChangedEventArgs e) => Refresh();
+    private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MainViewModel.UploadSpeedDisplay)
+            or nameof(MainViewModel.DownloadSpeedDisplay)
+            or nameof(MainViewModel.UploadTotalDisplay)
+            or nameof(MainViewModel.DownloadTotalDisplay)
+            or nameof(MainViewModel.UptimeDisplay)
+            or nameof(MainViewModel.ActiveConnections)
+            or nameof(MainViewModel.ActiveDelayLastUpdatedDisplay))
+        {
+            return;
+        }
+        Refresh();
+    }
 
     private void Refresh()
     {

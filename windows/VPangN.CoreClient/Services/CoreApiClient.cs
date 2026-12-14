@@ -279,6 +279,16 @@ public sealed class CoreApiClient : IDisposable
     public Task<ClearCacheResponse> ClearCacheAsync(CancellationToken ct = default)
         => SendAsync<ClearCacheResponse>(HttpMethod.Post, "api/v1/system/clear-cache", new { }, ct);
 
+    public Task<UpdateInfoResponse> CheckUpdateAsync(string platform = "windows", string? currentVersion = null, CancellationToken ct = default)
+    {
+        var qs = $"api/v1/system/update-check?platform={Uri.EscapeDataString(platform)}";
+        if (!string.IsNullOrWhiteSpace(currentVersion))
+        {
+            qs += $"&current={Uri.EscapeDataString(currentVersion)}";
+        }
+        return SendAsync<UpdateInfoResponse>(HttpMethod.Get, qs, null, ct);
+    }
+
     private async Task<T> SendAsync<T>(HttpMethod method, string relativeUrl, object? body, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(method, relativeUrl);

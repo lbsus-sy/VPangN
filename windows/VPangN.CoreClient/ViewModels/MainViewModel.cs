@@ -62,6 +62,15 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _disconnectOnExit = true;
     [ObservableProperty] private bool _autoStartEnabled = WindowsSystemProxy.IsAutoStartEnabled();
 
+    // --- Dynamic Zero-Waste Auto-Updater ---
+    [ObservableProperty] private bool _isCheckingUpdate;
+    [ObservableProperty] private bool _isDownloadingUpdate;
+    [ObservableProperty] private bool _hasAvailableUpdate;
+    [ObservableProperty] private double _updateDownloadProgress;
+    [ObservableProperty] private string _updateStatusSummary = "啟動時自動偵測最新版本（零暫存浪費）";
+    [ObservableProperty] private UpdateInfoResponse? _availableUpdate;
+    public Func<Task>? PrepareAppExitForUpdateRequested { get; set; }
+
     // --- Live Traffic & Smooth Curve Ring Buffer ---
     [ObservableProperty] private string _uploadSpeedDisplay = "0 B/s";
     [ObservableProperty] private string _downloadSpeedDisplay = "0 B/s";
@@ -227,6 +236,18 @@ public sealed partial class MainViewModel : ObservableObject
 
             // Load initial logs snapshot in background
             _ = RefreshLogsAsync(ct);
+
+            // Clean any stale temp update leftovers & silently check GitHub Releases for updates after 4s
+            WindowsAutoUpdater.CleanupTempUpdates();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(4000, CancellationToken.None).ConfigureAwait(false);
+                    await CheckForUpdatesAsync(silent: true).ConfigureAwait(false);
+                }
+                catch { }
+            });
         }
         catch (Exception ex)
         {
@@ -405,8 +426,14 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task SetModeAsync(string mode, bool? chainWarp = null, CancellationToken ct = default)
     {
         if (_api is null) return;
-        bool wantsChain = mode == VPangNConstants.ModeChainWarp || chainWarp == true;
-        bool wantsCustom = mode == VPangNConstants.ModeCustom || wantsChain;
+        // Respect explicit chainWarp == false when turning OFF the Chain Detour switch!
+        bool wantsChain = chainWarp.HasValue ? chainWarp.Value : (mode == VPangNConstants.ModeChainWarp);
+        string effectiveMode = wantsChain
+            ? VPangNConstants.ModeChainWarp
+            : (mode == VPangNConstants.ModeChainWarp
+                ? (ConfigStore.CurrentConfig.Nodes.Any(n => n.Enabled) ? VPangNConstants.ModeCustom : VPangNConstants.ModeWarp)
+                : mode);
+        bool wantsCustom = effectiveMode == VPangNConstants.ModeCustom || wantsChain;
         if (wantsCustom && ConfigStore.CurrentConfig.Nodes.Count(n => n.Enabled) == 0)
         {
             _dispatchUI(() =>
@@ -418,7 +445,6 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        string effectiveMode = wantsChain ? VPangNConstants.ModeChainWarp : mode;
         bool prevChainEnabled = ConfigStore.CurrentConfig.Warp.ChainDetour.Enabled;
         string prevUpstream = ConfigStore.CurrentConfig.Warp.ChainDetour.UpstreamTag ?? string.Empty;
         string targetOutbound = VPangNConstants.TagWarpBuiltin;
@@ -520,6 +546,116 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    public async Task CheckForUpdatesAsync(bool silent = false, CancellationToken ct = default)
+    {
+        if (_api is null || IsCheckingUpdate) return;
+        _dispatchUI(() =>
+        {
+            IsCheckingUpdate = true;
+            if (!silent) UpdateStatusSummary = "正在向 GitHub Releases 偵測最新版本…";
+        });
+        try
+        {
+            var info = await _api.CheckUpdateAsync("windows", CoreProcessManager.ExpectedCoreVersion, ct).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                AvailableUpdate = info;
+                HasAvailableUpdate = info.HasUpdate;
+                if (info.HasUpdate)
+                {
+                    var sizeText = info.AssetSizeBytes > 0 ? $"（{Formatters.FormatBytes(info.AssetSizeBytes)}）" : string.Empty;
+                    UpdateStatusSummary = $"發現新版本 v{info.LatestVersion}{sizeText}！點擊立即覆蓋更新（自動清除安裝檔，零空間浪費）";
+                    if (!silent) StatusBannerMessage = $"發現新版 VPangN v{info.LatestVersion}";
+                }
+                else
+                {
+                    UpdateStatusSummary = $"目前已是最新版本 v{info.CurrentVersion}（已於 {DateTime.Now:HH:mm} 檢查）";
+                    if (!silent) StatusBannerMessage = $"VPangN v{info.CurrentVersion} 已是最新版本";
+                }
+                if (!silent) LastError = null;
+            });
+        }
+        catch (Exception ex)
+        {
+            if (!silent)
+            {
+                _dispatchUI(() =>
+                {
+                    UpdateStatusSummary = $"檢查更新失敗：{ex.Message}";
+                    LastError = $"檢查更新失敗：{ex.Message}";
+                });
+            }
+        }
+        finally
+        {
+            _dispatchUI(() => IsCheckingUpdate = false);
+        }
+    }
+
+    public async Task DownloadAndApplyUpdateAsync(CancellationToken ct = default)
+    {
+        if (IsDownloadingUpdate || AvailableUpdate is null || !AvailableUpdate.HasUpdate) return;
+        if (!OperatingSystem.IsWindows()) return;
+
+        _dispatchUI(() =>
+        {
+            IsDownloadingUpdate = true;
+            UpdateDownloadProgress = 0;
+            UpdateStatusSummary = $"正在下載 VPangN v{AvailableUpdate.LatestVersion}（驗證 SHA-256）…";
+            LastError = null;
+        });
+
+        try
+        {
+            var progress = new Progress<(long Downloaded, long Total)>(p =>
+            {
+                double pct = p.Total > 0 ? Math.Clamp((double)p.Downloaded / p.Total * 100.0, 0, 100) : 0;
+                _dispatchUI(() =>
+                {
+                    UpdateDownloadProgress = pct;
+                    UpdateStatusSummary = p.Total > 0
+                        ? $"正在下載 v{AvailableUpdate.LatestVersion}：{pct:0.0}%（{Formatters.FormatBytes(p.Downloaded)} / {Formatters.FormatBytes(p.Total)}）"
+                        : $"正在下載 v{AvailableUpdate.LatestVersion}：{Formatters.FormatBytes(p.Downloaded)}";
+                });
+            });
+
+            var proxyHint = IsConnected ? MixedListenDisplay : null;
+            var zipPath = await WindowsAutoUpdater.DownloadVerifiedPackageAsync(
+                AvailableUpdate,
+                fallbackProxyListen: proxyHint,
+                progress: progress,
+                ct: ct).ConfigureAwait(false);
+
+            _dispatchUI(() =>
+            {
+                UpdateDownloadProgress = 100;
+                UpdateStatusSummary = "下載與 SHA-256 驗證通過！正在原位覆蓋更新並自動清理暫存檔…";
+                StatusBannerMessage = "正在套用更新並重新啟動 VPangN…";
+            });
+
+            var installDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            WindowsAutoUpdater.LaunchInPlaceSelfDeletingUpdater(zipPath, installDir, Environment.ProcessId);
+
+            if (PrepareAppExitForUpdateRequested is not null)
+            {
+                await PrepareAppExitForUpdateRequested().ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            WindowsAutoUpdater.CleanupTempUpdates();
+            _dispatchUI(() =>
+            {
+                UpdateStatusSummary = $"下載更新失敗（已自動清理暫存檔）：{ex.Message}";
+                LastError = $"下載更新失敗：{ex.Message}";
+            });
+        }
+        finally
+        {
+            _dispatchUI(() => IsDownloadingUpdate = false);
+        }
+    }
+
     public async Task SetDisconnectOnExitAsync(bool enabled, CancellationToken ct = default)
     {
         DisconnectOnExit = enabled;
@@ -554,6 +690,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             _dispatchUI(() => StatusBannerMessage = "正在清除快取、規則集與修復異常狀態…");
+            var (updRemoved, updFreed) = WindowsAutoUpdater.CleanupTempUpdates();
             if (_api is not null)
             {
                 try
@@ -564,6 +701,8 @@ public sealed partial class MainViewModel : ObservableObject
                         WindowsSystemProxy.Clear();
                     }
                     var cfg = await _api.GetConfigAsync().ConfigureAwait(false);
+                    var totalRemoved = resp.RemovedFiles + updRemoved;
+                    var totalFreed = resp.FreedBytes + updFreed;
                     _dispatchUI(() =>
                     {
                         ConfigStore.LoadFromServer(cfg);
@@ -572,7 +711,7 @@ public sealed partial class MainViewModel : ObservableObject
                         LogsUpdated?.Invoke();
                         ActiveRealDelayMs = 0;
                         ActiveRealDelayDisplay = "-- ms";
-                        StatusBannerMessage = $"快取已清除（移除 {resp.RemovedFiles} 個快取檔，釋放 {Formatters.FormatBytes(resp.FreedBytes)}）";
+                        StatusBannerMessage = $"快取已清除（移除 {totalRemoved} 個快取檔，釋放 {Formatters.FormatBytes(totalFreed)}）";
                         LastError = null;
                     });
                     return;
@@ -589,7 +728,7 @@ public sealed partial class MainViewModel : ObservableObject
                 IsConnected = false;
                 SemanticState = VPangNConstants.SemanticDisconnected;
                 StatusTitle = "未連線";
-                StatusBannerMessage = $"已完成緊急修復與快取清除（移除 {removed} 個檔案，釋放 {Formatters.FormatBytes(freed)}），正在重新連線核心…";
+                StatusBannerMessage = $"已完成緊急修復與快取清除（移除 {removed + updRemoved} 個檔案，釋放 {Formatters.FormatBytes(freed + updFreed)}），正在重新連線核心…";
             });
 
             if (ReconnectCoreRequested is not null)

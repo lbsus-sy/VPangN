@@ -149,7 +149,7 @@ fun LogsDiagnosticsScreen(
                     )
                 }
             } else {
-                items(filteredLogs, key = { it.id }) { entry ->
+                items(filteredLogs, key = { "${it.id}-${it.timestamp}-${it.source}" }) { entry ->
                     val lvlColor = when (entry.level.lowercase()) {
                         "error" -> VPangNSemanticColors.DangerRed
                         "warn" -> VPangNSemanticColors.WarpAmber
