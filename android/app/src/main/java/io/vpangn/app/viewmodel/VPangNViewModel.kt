@@ -22,6 +22,7 @@ import io.vpangn.app.data.models.RuleMatchResult
 import io.vpangn.app.data.models.ShieldsStatsSnapshot
 import io.vpangn.app.data.models.SubscriptionConfig
 import io.vpangn.app.data.models.TrafficStats
+import io.vpangn.app.data.models.VPangNConfig
 import io.vpangn.app.data.models.VPangNConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -218,14 +219,55 @@ class VPangNViewModel(
         }
     }
 
+    private fun inferActiveModeForOutbound(outboundTag: String): String = when (outboundTag) {
+        VPangNConstants.TAG_WARP_BUILTIN -> VPangNConstants.MODE_WARP
+        VPangNConstants.TAG_WARP_CHAIN -> VPangNConstants.MODE_CHAIN_WARP
+        else -> VPangNConstants.MODE_CUSTOM
+    }
+
+    private fun resolveBestCustomOutbound(cfg: VPangNConfig, currentSelected: String): String {
+        fun isCustomTag(tag: String): Boolean {
+            if (tag.isBlank()) return false
+            if (tag == VPangNConstants.TAG_WARP_BUILTIN ||
+                tag == VPangNConstants.TAG_WARP_CHAIN ||
+                tag == VPangNConstants.TAG_DIRECT ||
+                tag == VPangNConstants.TAG_REJECT
+            ) return false
+            if (tag == VPangNConstants.TAG_AUTO_URLTEST) return cfg.nodes.count { it.enabled } > 1
+            if (tag.startsWith("sub-auto-", ignoreCase = true)) {
+                return cfg.subscriptions.any { it.nodeCount > 0 && it.resolvedAutoGroupTag.equals(tag, ignoreCase = true) }
+            }
+            return cfg.nodes.any { it.enabled && it.tag.equals(tag, ignoreCase = true) }
+        }
+
+        if (isCustomTag(currentSelected)) return currentSelected
+        cfg.subscriptions.firstOrNull { it.nodeCount > 0 }?.let { return it.resolvedAutoGroupTag }
+        if (cfg.nodes.count { it.enabled } > 1) return VPangNConstants.TAG_AUTO_URLTEST
+        return cfg.nodes.firstOrNull { it.enabled }?.tag ?: VPangNConstants.TAG_WARP_BUILTIN
+    }
+
     fun selectOutbound(groupTag: String, outboundTag: String) {
         scope.launch {
             try {
                 if (_uiState.value.engine.running) {
                     val res = core.selectOutbound(groupTag, outboundTag)
+                    if (groupTag == VPangNConstants.TAG_PROXY_SELECT) {
+                        val inferred = inferActiveModeForOutbound(outboundTag)
+                        configStore.commitVisualChange(ConfigOrigin.QUICK_ACTION) { cfg ->
+                            val groups = cfg.groups.map { g -> if (g.tag == groupTag) g.copy(selected = outboundTag) else g }
+                            cfg.copy(
+                                meta = cfg.meta.copy(activeMode = inferred, selectedNodeId = outboundTag),
+                                groups = groups
+                            )
+                        }
+                        val saved = core.saveConfig(configStore.currentConfig, reload = false)
+                        configStore.markSaved(saved)
+                    }
                     _uiState.update {
                         it.copy(
-                            engine = res.status,
+                            engine = res.status.copy(
+                                activeMode = if (groupTag == VPangNConstants.TAG_PROXY_SELECT) inferActiveModeForOutbound(outboundTag) else res.status.activeMode
+                            ),
                             statusBanner = "已毫秒熱切換 → ${Formatters.formatOutboundLabel(outboundTag)}（${
                                 String.format("%.2f", res.switchMicrosec / 1000.0)
                             } ms · 不斷流）",
@@ -236,12 +278,13 @@ class VPangNViewModel(
                         refreshActiveDelay()
                     }
                 } else {
+                    val inferred = inferActiveModeForOutbound(outboundTag)
                     configStore.commitVisualChange(ConfigOrigin.QUICK_ACTION) { cfg ->
                         val groups = cfg.groups.map { g ->
                             if (g.tag == groupTag) g.copy(selected = outboundTag) else g
                         }
                         val meta = if (groupTag == cfg.meta.selectedGroup) {
-                            cfg.meta.copy(selectedNodeId = outboundTag)
+                            cfg.meta.copy(activeMode = inferred, selectedNodeId = outboundTag)
                         } else cfg.meta
                         cfg.copy(meta = meta, groups = groups)
                     }
@@ -249,7 +292,10 @@ class VPangNViewModel(
                     configStore.markSaved(saved)
                     _uiState.update {
                         it.copy(
-                            engine = it.engine.copy(selectedOutbound = outboundTag),
+                            engine = it.engine.copy(
+                                selectedOutbound = outboundTag,
+                                activeMode = if (groupTag == VPangNConstants.TAG_PROXY_SELECT) inferred else it.engine.activeMode
+                            ),
                             statusBanner = "已預選出口：${Formatters.formatOutboundLabel(outboundTag)}"
                         )
                     }
@@ -261,38 +307,140 @@ class VPangNViewModel(
     }
 
     fun setConnectionMode(mode: String, chainWarp: Boolean? = null) {
-        val wantsCustom = mode == VPangNConstants.MODE_CUSTOM || mode == VPangNConstants.MODE_CHAIN_WARP || chainWarp == true
-        if (wantsCustom && configStore.currentConfig.nodes.isEmpty()) {
+        val wantsChain = mode == VPangNConstants.MODE_CHAIN_WARP || chainWarp == true
+        val wantsCustom = mode == VPangNConstants.MODE_CUSTOM || wantsChain
+        if (wantsCustom && configStore.currentConfig.nodes.none { it.enabled }) {
             _uiState.update {
                 it.copy(errorMessage = "尚未匯入任何自訂節點：請先至「節點庫」匯入節點連結或訂閱後再切換。")
             }
             return
         }
+        val effectiveMode = if (wantsChain) VPangNConstants.MODE_CHAIN_WARP else mode
+        val prevChainEnabled = configStore.currentConfig.warp.chainDetour.enabled
+        val prevUpstream = configStore.currentConfig.warp.chainDetour.upstreamTag
+        val currentSelected = _uiState.value.engine.selectedOutbound.ifBlank {
+            configStore.currentConfig.groups.firstOrNull { it.tag == VPangNConstants.TAG_PROXY_SELECT }?.selected ?: ""
+        }
+
+        scope.launch {
+            try {
+                var targetOutbound = VPangNConstants.TAG_WARP_BUILTIN
+                var needsReload = false
+                configStore.commitVisualChange(ConfigOrigin.QUICK_ACTION) { cfg ->
+                    val nextWarp = when (effectiveMode) {
+                        VPangNConstants.MODE_WARP -> {
+                            targetOutbound = VPangNConstants.TAG_WARP_BUILTIN
+                            cfg.warp.copy(enabled = true, chainDetour = cfg.warp.chainDetour.copy(enabled = false))
+                        }
+                        VPangNConstants.MODE_CHAIN_WARP -> {
+                            targetOutbound = VPangNConstants.TAG_WARP_CHAIN
+                            val upstream = resolveBestCustomOutbound(cfg, currentSelected)
+                            val concreteUpstream = cfg.nodes.firstOrNull { it.enabled && it.tag.equals(upstream, ignoreCase = true) }?.tag
+                                ?: cfg.nodes.firstOrNull { it.enabled }?.tag
+                                ?: upstream
+                            cfg.warp.copy(
+                                enabled = true,
+                                chainDetour = cfg.warp.chainDetour.copy(enabled = true, upstreamTag = concreteUpstream)
+                            )
+                        }
+                        else -> {
+                            targetOutbound = resolveBestCustomOutbound(cfg, currentSelected)
+                            cfg.warp.copy(chainDetour = cfg.warp.chainDetour.copy(enabled = false))
+                        }
+                    }
+                    needsReload = nextWarp.chainDetour.enabled != prevChainEnabled ||
+                        (nextWarp.chainDetour.enabled && nextWarp.chainDetour.upstreamTag != prevUpstream)
+                    val updatedGroups = cfg.groups.map { g ->
+                        if (g.tag == VPangNConstants.TAG_PROXY_SELECT) g.copy(selected = targetOutbound) else g
+                    }
+                    cfg.copy(
+                        meta = cfg.meta.copy(activeMode = effectiveMode, selectedNodeId = targetOutbound),
+                        warp = nextWarp,
+                        groups = updatedGroups
+                    )
+                }
+
+                val isRunning = _uiState.value.engine.running
+                val modeLabel = when (effectiveMode) {
+                    VPangNConstants.MODE_WARP -> "內建 WARP"
+                    VPangNConstants.MODE_CHAIN_WARP -> "自訂節點 + WARP 鏈式落地"
+                    else -> "自訂節點（${Formatters.formatOutboundLabel(targetOutbound)}）"
+                }
+
+                if (isRunning && !needsReload) {
+                    val saved = core.saveConfig(configStore.currentConfig, reload = false)
+                    configStore.markSaved(saved)
+                    val res = core.selectOutbound(VPangNConstants.TAG_PROXY_SELECT, targetOutbound)
+                    _uiState.update {
+                        it.copy(
+                            engine = res.status.copy(activeMode = effectiveMode, selectedOutbound = targetOutbound),
+                            statusBanner = "已切換至 $modeLabel（${String.format("%.2f", res.switchMicrosec / 1000.0)} ms · 不斷流）",
+                            errorMessage = null
+                        )
+                    }
+                    refreshActiveDelay()
+                } else {
+                    val saved = core.saveConfig(configStore.currentConfig, reload = isRunning)
+                    configStore.markSaved(saved)
+                    val env = core.getStatus()
+                    _uiState.update {
+                        it.copy(
+                            engine = env.engine.copy(activeMode = effectiveMode, selectedOutbound = targetOutbound),
+                            statusBanner = "已切換至 $modeLabel",
+                            errorMessage = null
+                        )
+                    }
+                    if (isRunning) refreshActiveDelay()
+                }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "切換模式失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun setDisconnectOnExit(enabled: Boolean) {
         scope.launch {
             try {
                 configStore.commitVisualChange(ConfigOrigin.QUICK_ACTION) { cfg ->
-                    val chainOn = chainWarp ?: (mode == VPangNConstants.MODE_CHAIN_WARP)
-                    val warpEnabled = if (mode == VPangNConstants.MODE_WARP) true else cfg.warp.enabled
-                    cfg.copy(
-                        meta = cfg.meta.copy(activeMode = mode),
-                        warp = cfg.warp.copy(
-                            enabled = warpEnabled,
-                            chainDetour = cfg.warp.chainDetour.copy(enabled = chainOn)
-                        )
-                    )
+                    cfg.copy(meta = cfg.meta.copy(disconnectOnExit = enabled))
                 }
-                val saved = core.saveConfig(configStore.currentConfig, reload = _uiState.value.engine.running)
+                val saved = core.saveConfig(configStore.currentConfig, reload = false)
                 configStore.markSaved(saved)
-                val env = core.getStatus()
                 _uiState.update {
                     it.copy(
-                        engine = env.engine,
-                        statusBanner = "已切換模式：$mode",
+                        statusBanner = if (enabled) "已開啟：退出應用程式時自動斷開 VPN" else "已關閉：退出介面後背景 VPN 將維持運行",
                         errorMessage = null
                     )
                 }
             } catch (ex: Exception) {
-                _uiState.update { it.copy(errorMessage = "切換模式失敗：${ex.message}") }
+                _uiState.update { it.copy(errorMessage = "儲存設定失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun clearCache() {
+        scope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null, statusBanner = "正在清除快取、規則集與重設狀態…") }
+            try {
+                val res = core.clearCache()
+                if (res.wasRunning) {
+                    onStopVpnRequested()
+                }
+                val cfg = core.getConfig()
+                configStore.loadFromCore(cfg)
+                _uiState.update {
+                    it.copy(
+                        engine = res.status,
+                        logs = emptyList(),
+                        activeRealDelayMs = 0,
+                        activeRealDelayDisplay = "-- ms",
+                        isBusy = false,
+                        statusBanner = "快取已清除（移除 ${res.removedFiles} 個快取檔，釋放 ${Formatters.formatBytes(res.freedBytes)}）",
+                        errorMessage = null
+                    )
+                }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(isBusy = false, errorMessage = "清除快取失敗：${ex.message}") }
             }
         }
     }

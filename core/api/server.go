@@ -25,7 +25,7 @@ import (
 const (
 	ProductName    = "VPangN"
 	ProductSlogan  = "唯鵬鵬"
-	CoreAPIVersion = "1.2.0"
+	CoreAPIVersion = "1.3.0"
 )
 
 // ServerOptions configures VPangN's local HTTP REST + WebSocket control server.
@@ -72,6 +72,9 @@ type Server struct {
 	unsubNetWatch     func()
 	unsubLogs         func()
 	customWarpScanner bool
+	autoShieldsSync   bool
+	bgCtx             context.Context
+	shieldsSyncMu     sync.Mutex
 }
 
 // NewServer constructs a fully wired VPangN local control API Server.
@@ -158,26 +161,38 @@ func NewServer(opts ServerOptions) (*Server, error) {
 	}
 
 	bgCtx, cancel := context.WithCancel(context.Background())
+	s.bgCtx = bgCtx
 	s.stopBg = cancel
+	s.autoShieldsSync = opts.ShieldsManager == nil
 	s.netWatch.Start(bgCtx)
 	s.startTelemetryLoop(bgCtx)
-	if opts.ShieldsManager == nil && cfg.Shields.Level != schema.ShieldsOff {
-		s.startBackgroundShieldsSync(bgCtx)
+	if s.autoShieldsSync && cfg.Shields.Level != schema.ShieldsOff {
+		s.triggerShieldsSyncAsync(2 * time.Second)
 	}
 
 	return s, nil
 }
 
-// startBackgroundShieldsSync asynchronously fetches full remote AdGuard DNS & OISD rule sets
-// on first launch or whenever active lists are still on offline seeds (< 1000 rules) or >24h old,
-// hot-reloading the engine seamlessly once binary .srs files compile.
-func (s *Server) startBackgroundShieldsSync(ctx context.Context) {
+// triggerShieldsSyncAsync asynchronously fetches full remote AdGuard DNS, OISD & HaGeZi Multi PRO rule sets
+// whenever active lists are still on offline seeds (< 1000 rules) or >24h old, falling back through the live
+// proxy if direct network access is blocked, and hot-reloading the engine seamlessly once compiled.
+func (s *Server) triggerShieldsSyncAsync(initialDelay time.Duration) {
+	if !s.autoShieldsSync || s.bgCtx == nil {
+		return
+	}
 	go func() {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(2 * time.Second):
+		ctx := s.bgCtx
+		if initialDelay > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(initialDelay):
+			}
 		}
+		if !s.shieldsSyncMu.TryLock() {
+			return
+		}
+		defer s.shieldsSyncMu.Unlock()
 
 		s.mu.RLock()
 		shieldsCopy := s.cfg.Shields
@@ -202,9 +217,9 @@ func (s *Server) startBackgroundShieldsSync(ctx context.Context) {
 			return
 		}
 
-		syncCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		syncCtx, cancel := context.WithTimeout(ctx, 75*time.Second)
 		defer cancel()
-		summary := s.shieldMgr.UpdateAllActiveLists(syncCtx, &shieldsCopy)
+		summary := s.shieldMgr.UpdateAllActiveListsWithClient(syncCtx, &shieldsCopy, s.proxyFallbackHTTPClient())
 		if ctx.Err() != nil {
 			return
 		}
@@ -347,6 +362,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/system/tun", s.withAuth(s.handleSetTun))
 	mux.HandleFunc("PUT /api/v1/system/proxy", s.withAuth(s.handleSetSystemProxy))
 	mux.HandleFunc("POST /api/v1/system/reset-network", s.withAuth(s.handleResetNetwork))
+	mux.HandleFunc("POST /api/v1/system/clear-cache", s.withAuth(s.handleClearCache))
 
 	mux.HandleFunc("GET /api/v1/logs", s.withAuth(s.handleGetLogs))
 	mux.HandleFunc("DELETE /api/v1/logs", s.withAuth(s.handleClearLogs))
@@ -508,9 +524,32 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// If TUN was previously enabled under an elevated session but user now runs without Admin/Service,
+	// seamlessly fall back to non-admin User-Mode Proxy instead of failing to connect!
+	if cfg.Engine.TUN.Enabled && !IsProcessElevated() && s.platformInterface == nil {
+		cfg.Engine.TUN.Enabled = false
+		cfg.Engine.MixedInbound.Enabled = true
+		cfg.Engine.MixedInbound.SetSystemProxy = true
+		s.mu.Lock()
+		s.cfg.Engine.TUN.Enabled = false
+		s.cfg.Engine.MixedInbound.Enabled = true
+		s.cfg.Engine.MixedInbound.SetSystemProxy = true
+		s.cfg.Touch()
+		_ = saveConfigFile(s.configPath, s.cfg)
+		s.mu.Unlock()
+		if lb := s.engine.LogBuffer(); lb != nil {
+			lb.Append("warn", "core", "未以管理員或背景服務運行，已自動降級為免管理員系統代理模式連線")
+		}
+	}
+
 	if err := s.engine.Start(r.Context(), cfg, s.startOptions(warpAcc)); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+
+	// Retry Shields rule-set sync through the live proxy if initial offline/pre-connect sync had not completed
+	if cfg.Shields.Level != schema.ShieldsOff {
+		s.triggerShieldsSyncAsync(1 * time.Second)
 	}
 
 	st := s.engine.Status()
@@ -991,6 +1030,10 @@ func (s *Server) handleSetShieldsLevel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+	}
+
+	if cfgCopy.Shields.Level != schema.ShieldsOff {
+		s.triggerShieldsSyncAsync(500 * time.Millisecond)
 	}
 
 	st := s.engine.Status()

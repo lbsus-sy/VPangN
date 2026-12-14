@@ -171,23 +171,34 @@ func (m *Manager) EnsureCompiledRuleSets(cfg *schema.ShieldsConfig) ([]CompiledS
 
 // UpdateList downloads a remote adblock / QX list (with ETag support), parses it, and compiles it to .srs.
 func (m *Manager) UpdateList(ctx context.Context, list *schema.ShieldListConfig) (updated bool, ruleCount int, err error) {
+	return m.UpdateListWithClient(ctx, list, nil)
+}
+
+// UpdateListWithClient downloads a remote list using fallbackClient (e.g. via live proxy) if direct client fails.
+func (m *Manager) UpdateListWithClient(ctx context.Context, list *schema.ShieldListConfig, fallbackClient *http.Client) (updated bool, ruleCount int, err error) {
 	if list == nil || strings.TrimSpace(list.URL) == "" {
 		return false, 0, fmt.Errorf("shield list URL is empty")
 	}
 	client := m.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		client = &http.Client{Timeout: 45 * time.Second}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, list.URL, nil)
-	if err != nil {
-		return false, 0, err
-	}
-	req.Header.Set("User-Agent", "VPangN-Shields/1.0")
-	if list.ETag != "" {
-		req.Header.Set("If-None-Match", list.ETag)
+	doFetch := func(c *http.Client) (*http.Response, error) {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, list.URL, nil)
+		if reqErr != nil {
+			return nil, reqErr
+		}
+		req.Header.Set("User-Agent", "VPangN-Shields/1.3")
+		if list.ETag != "" {
+			req.Header.Set("If-None-Match", list.ETag)
+		}
+		return c.Do(req)
 	}
 
-	resp, err := client.Do(req)
+	resp, err := doFetch(client)
+	if err != nil && fallbackClient != nil {
+		resp, err = doFetch(fallbackClient)
+	}
 	if err != nil {
 		return false, 0, fmt.Errorf("download shield list %s: %w", list.Tag, err)
 	}
@@ -252,9 +263,13 @@ func (m *Manager) UpdateList(ctx context.Context, list *schema.ShieldListConfig)
 	return true, parsed.TotalCount, nil
 }
 
-// UpdateAllActiveLists concurrently downloads & compiles all active remote Shields rule sets
-// (AdGuard DNS Filter, OISD Small/Big, EasyList) and mutates matching entries in cfg.Lists.
+// UpdateAllActiveLists concurrently downloads & compiles all active remote Shields rule sets.
 func (m *Manager) UpdateAllActiveLists(ctx context.Context, cfg *schema.ShieldsConfig) ShieldsUpdateSummary {
+	return m.UpdateAllActiveListsWithClient(ctx, cfg, nil)
+}
+
+// UpdateAllActiveListsWithClient concurrently downloads active remote lists with an optional proxy fallback client.
+func (m *Manager) UpdateAllActiveListsWithClient(ctx context.Context, cfg *schema.ShieldsConfig, fallbackClient *http.Client) ShieldsUpdateSummary {
 	var summary ShieldsUpdateSummary
 	if cfg == nil || cfg.Level == schema.ShieldsOff {
 		return summary
@@ -283,7 +298,7 @@ func (m *Manager) UpdateAllActiveLists(ctx context.Context, cfg *schema.ShieldsC
 		go func(slot int, item idxWork) {
 			defer wg.Done()
 			cp := item.copy
-			updated, count, err := m.UpdateList(ctx, &cp)
+			updated, count, err := m.UpdateListWithClient(ctx, &cp, fallbackClient)
 			updatedCopies[slot] = cp
 			res := ShieldsListUpdateResult{
 				Tag:       cp.Tag,

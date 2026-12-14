@@ -3,8 +3,8 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Padding="28,20,28,28" Spacing="18" MaxWidth="980">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Padding="24,18,24,24" Spacing="18" HorizontalAlignment="Stretch">
             <TextBlock Text="設定與系統服務" FontSize="24" FontWeight="Bold" />
 
             <!-- Phase 3: Windows Elevated Background Service & WinTUN Global Tunnel -->
@@ -157,10 +157,38 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="程式退出或異常崩潰時自動斷開 VPN 並還原系統代理" FontSize="15" FontWeight="SemiBold" />
+                            <TextBlock Text="預設開啟：即使主程式意外閃退，內建核心守護機制仍會立即中斷 VPN 並還原 Windows 代理設定，避免斷網或狀態不同步" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="DisconnectOnExitSwitch" Grid.Column="1" VerticalAlignment="Center" IsOn="True" OnContent="自動斷開" OffContent="保持連線" Toggled="OnDisconnectOnExitToggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource VpCardBorder}" />
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
                             <TextBlock Text="Windows 開機自動啟動（背景靜默啟動至系統匣）" FontSize="15" FontWeight="SemiBold" />
                             <TextBlock Text="登入 Windows 時自動於背景啟動 VPangN（唯鵬鵬）" Style="{StaticResource VpCaptionMutedStyle}" />
                         </StackPanel>
                         <ToggleSwitch x:Name="AutoStartSwitch" Grid.Column="1" VerticalAlignment="Center" OnContent="已開啟" OffContent="已關閉" Toggled="OnAutoStartToggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource VpCardBorder}" />
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="清除快取與修復連線異常" FontSize="15" FontWeight="SemiBold" />
+                            <TextBlock Text="清除核心 cache.db、去廣告 .srs 快取與殘留進程鎖，並立即還原 Windows 系統代理（不刪除您的節點與訂閱）" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button x:Name="BtnClearCache" Grid.Column="1" VerticalAlignment="Center" Content="🧹 清除快取並修復" CornerRadius="10" Click="OnClearCacheClick" />
                     </Grid>
                 </StackPanel>
             </Border>
@@ -212,8 +240,8 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <Border Width="64" Height="64" CornerRadius="18" Background="{StaticResource BrandAccentGradient}">
-                        <TextBlock Text="V" FontSize="32" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Border Width="68" Height="68" CornerRadius="18">
+                        <Image Source="ms-appx:///Assets/vpangn-logo.png" Width="68" Height="68" Stretch="UniformToFill" />
                     </Border>
 
                     <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">

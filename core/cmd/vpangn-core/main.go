@@ -27,6 +27,7 @@ func main() {
 		authToken    = flag.String("token", "", "Optional Bearer auth token for Control API")
 		serviceMode  = flag.Bool("service", false, "Run as Windows SCM background service (VPangNCoreService)")
 		useDPAPI     = flag.Bool("dpapi", false, "Protect WARP keystore with Windows DPAPI")
+		parentPID    = flag.Int("parent-pid", 0, "Optional parent UI PID to watch for crash/exit auto-disconnect")
 		exportSchema = flag.String("export-schema", "", "Export VPangNConfig JSON Schema to file path and exit")
 	)
 	flag.Parse()
@@ -94,6 +95,10 @@ func main() {
 	if inService {
 		runAsWindowsService(srv, resolvedPipe, resolvedListen)
 		return
+	}
+
+	if *parentPID > 0 {
+		startParentProcessWatchdog(*parentPID, srv)
 	}
 
 	runConsoleMode(srv, resolvedPipe, resolvedListen)

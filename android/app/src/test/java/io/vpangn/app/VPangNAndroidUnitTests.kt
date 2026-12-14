@@ -9,6 +9,7 @@ import io.vpangn.app.data.PerAppPolicy
 import io.vpangn.app.data.models.ActiveConnectionInfoDto
 import io.vpangn.app.data.models.ActiveDelayResult
 import io.vpangn.app.data.models.BlockedEvent
+import io.vpangn.app.data.models.ClearCacheResponse
 import io.vpangn.app.data.models.ConvertQxResponse
 import io.vpangn.app.data.models.DeleteSubscriptionResponse
 import io.vpangn.app.data.models.EngineStatus
@@ -61,6 +62,13 @@ import org.junit.Test
 private class FakeCoreBridge : CoreBridgeInterface {
     var config: VPangNConfig = VPangNConfig(
         groups = listOf(
+            PolicyGroupConfig(
+                id = "g-proxy",
+                tag = VPangNConstants.TAG_PROXY_SELECT,
+                name = "主要出口",
+                members = listOf(VPangNConstants.TAG_WARP_BUILTIN, "香港-01"),
+                selected = VPangNConstants.TAG_WARP_BUILTIN
+            ),
             PolicyGroupConfig(
                 id = "g-ai",
                 tag = VPangNConstants.TAG_AI_SERVICES,
@@ -195,6 +203,11 @@ private class FakeCoreBridge : CoreBridgeInterface {
         RuleMatchResult(true, "routing", "AI 分流", "route", VPangNConstants.TAG_AI_SERVICES, "香港-01", "Matched openai.com")
     override suspend fun setTun(enabled: Boolean, strictRoute: Boolean, preventDnsLeak: Boolean): EngineStatus = status
     override suspend fun resetNetwork(): NetworkRecoveryEvent = NetworkRecoveryEvent(reason = "manual", resetSucceeded = true)
+    override suspend fun clearCache(): ClearCacheResponse {
+        val wasRunning = status.running
+        status = status.copy(running = false, semanticState = VPangNConstants.SEMANTIC_DISCONNECTED)
+        return ClearCacheResponse(cleared = true, wasRunning = wasRunning, freedBytes = 8192, removedFiles = 3, status = status)
+    }
     override fun updateDefaultInterface(interfaceName: String, interfaceIndex: Int) {}
     override fun shutdown() {}
 }
@@ -487,5 +500,51 @@ class VPangNAndroidUnitTests {
         val warpJson = """{"newly_registered":false,"account_id":"acc-1","ipv4":"172.16.0.2/32","reserved":[163,192,12],"endpoint_host":"engage.cloudflareclient.com","endpoint_port":2408}"""
         val decoded = VPangNConstants.CompactJson.decodeFromString(WarpRegisterResponse.serializer(), warpJson)
         assertEquals(listOf(163, 192, 12), decoded.reserved)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun v13Parity_ConnectionModeActuallySwitchesOutboundAndClearCacheWorks() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fakeCore = FakeCoreBridge()
+        val vm = VPangNViewModel(core = fakeCore, scope = TestScope(dispatcher))
+
+        vm.initialize()
+        advanceUntilIdle()
+
+        vm.importSubscription("https://example.com/sub", "極速機場")
+        advanceUntilIdle()
+
+        // Switching to Custom mode MUST actually switch proxy-select to subscription auto group
+        vm.setConnectionMode(VPangNConstants.MODE_CUSTOM)
+        advanceUntilIdle()
+        assertEquals(VPangNConstants.MODE_CUSTOM, vm.configState.value.config.meta.activeMode)
+        assertEquals("sub-auto-sub-1", vm.uiState.value.engine.selectedOutbound)
+
+        // Switching to Chain WARP mode MUST enable chainDetour & select warp-chain
+        vm.setConnectionMode(VPangNConstants.MODE_CHAIN_WARP)
+        advanceUntilIdle()
+        assertEquals(VPangNConstants.MODE_CHAIN_WARP, vm.configState.value.config.meta.activeMode)
+        assertTrue(vm.configState.value.config.warp.chainDetour.enabled)
+        assertEquals(VPangNConstants.TAG_WARP_CHAIN, vm.uiState.value.engine.selectedOutbound)
+
+        // Switching back to WARP MUST disable chainDetour & select warp-builtin
+        vm.setConnectionMode(VPangNConstants.MODE_WARP)
+        advanceUntilIdle()
+        assertEquals(VPangNConstants.MODE_WARP, vm.configState.value.config.meta.activeMode)
+        assertFalse(vm.configState.value.config.warp.chainDetour.enabled)
+        assertEquals(VPangNConstants.TAG_WARP_BUILTIN, vm.uiState.value.engine.selectedOutbound)
+
+        // DisconnectOnExit & ClearCache
+        vm.setDisconnectOnExit(false)
+        advanceUntilIdle()
+        assertFalse(vm.configState.value.config.meta.disconnectOnExit)
+        vm.setDisconnectOnExit(true)
+        advanceUntilIdle()
+        assertTrue(vm.configState.value.config.meta.disconnectOnExit)
+
+        vm.clearCache()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.statusBanner.contains("3 個快取檔"))
     }
 }

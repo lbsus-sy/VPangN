@@ -52,8 +52,8 @@
         <!-- Custom Fluent 2 Draggable Title Bar -->
         <Grid x:Name="AppTitleBar" Grid.Row="0" Padding="16,0,148,0" Background="Transparent">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <Border Width="22" Height="22" CornerRadius="6" Background="{StaticResource BrandAccentGradient}">
-                    <TextBlock Text="V" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Border Width="24" Height="24" CornerRadius="6">
+                    <Image Source="ms-appx:///Assets/vpangn-logo.png" Width="24" Height="24" Stretch="UniformToFill" />
                 </Border>
                 <TextBlock Text="VPangN" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
                 <TextBlock Text="唯鵬鵬" FontSize="12" Foreground="{ThemeResource VpMutedText}" CharacterSpacing="100" VerticalAlignment="Center" />
@@ -126,7 +126,7 @@
                 <InfoBar
                     x:Name="GlobalErrorBar"
                     Grid.Row="0"
-                    Margin="28,12,28,0"
+                    Margin="24,12,24,0"
                     IsOpen="False"
                     IsClosable="True"
                     Severity="Error"
@@ -143,8 +143,8 @@
             Background="#EE0B1220"
             Visibility="Visible">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14">
-                <Border Width="82" Height="82" CornerRadius="24" Background="{StaticResource BrandAccentGradient}" HorizontalAlignment="Center">
-                    <TextBlock Text="V" FontSize="44" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Border Width="96" Height="96" CornerRadius="24" HorizontalAlignment="Center">
+                    <Image Source="ms-appx:///Assets/vpangn-logo.png" Width="96" Height="96" Stretch="UniformToFill" />
                 </Border>
                 <TextBlock Text="VPangN" FontSize="32" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" />
                 <TextBlock Text="唯 鵬 鵬" FontSize="16" Foreground="#94A3B8" CharacterSpacing="220" HorizontalAlignment="Center" />

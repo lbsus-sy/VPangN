@@ -14,6 +14,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +54,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -307,19 +310,14 @@ private fun VPangNSplashScreen() {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(
+            Image(
+                painter = painterResource(id = R.drawable.ic_vpangn_logo),
+                contentDescription = "VPangN 唯鵬鵬",
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(84.dp)
+                    .size(96.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(VPangNSemanticColors.ElectricBlue, VPangNSemanticColors.EmeraldGreen)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("V", fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-            }
+            )
             Text(VPangNConstants.PRODUCT_NAME, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(
                 VPangNConstants.PRODUCT_SLOGAN,

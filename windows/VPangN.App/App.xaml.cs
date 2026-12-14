@@ -24,6 +24,25 @@ public partial class App : Application
                     $"[{DateTime.Now:O}] UnhandledException: {e.Message}\n{e.Exception}\n");
             }
             catch { }
+            try
+            {
+                if (ViewModel is null || ViewModel.DisconnectOnExit)
+                {
+                    ShutdownCore(disconnectVpn: true);
+                }
+            }
+            catch { }
+        };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try
+            {
+                if (ViewModel is null || ViewModel.DisconnectOnExit)
+                {
+                    ShutdownCore(disconnectVpn: true);
+                }
+            }
+            catch { }
         };
         InitializeComponent();
     }
@@ -76,7 +95,7 @@ public partial class App : Application
         {
             if (_coordinator is not null)
             {
-                await _coordinator.DisposeAsync();
+                await _coordinator.DisconnectAsync(disconnectVpn: false);
             }
 
             // Prefer elevated VPangNCoreService over Named Pipe; fall back transparently to user-mode vpangn-core.exe
@@ -92,18 +111,24 @@ public partial class App : Application
         }
     }
 
-    public static void ShutdownCore()
+    private static int _shutdownStarted;
+
+    public static void ShutdownCore(bool disconnectVpn = true)
     {
+        if (Interlocked.Exchange(ref _shutdownStarted, 1) != 0)
+        {
+            return;
+        }
         try
         {
-            if (WindowsSystemProxy.IsAppliedByApp)
+            if (disconnectVpn && (ViewModel?.ManageWindowsSystemProxy ?? true))
             {
                 WindowsSystemProxy.Clear();
             }
             var coord = _coordinator;
             if (coord is not null)
             {
-                Task.Run(() => coord.DisconnectAsync()).Wait(TimeSpan.FromSeconds(4));
+                Task.Run(() => coord.DisconnectAsync(disconnectVpn)).Wait(TimeSpan.FromSeconds(3.5));
             }
         }
         catch { }

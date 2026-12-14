@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Text;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -9,10 +11,18 @@ using Windows.UI;
 
 namespace VPangN.App.Views;
 
+/// <summary>
+/// Zero-freeze Diagnostics & Logs viewer:
+/// Uses a 400ms DispatcherQueueTimer debounce + single lightweight selectable TextBox
+/// so even 500+ log lines/sec never rebuilds hundreds of XAML controls or freezes the UI thread.
+/// </summary>
 public sealed partial class LogsPage : Page
 {
     private MainViewModel? _vm;
     private bool _showingConnections;
+    private bool _pendingRefresh;
+    private bool _isLoaded;
+    private DispatcherQueueTimer? _throttleTimer;
 
     public LogsPage()
     {
@@ -23,30 +33,65 @@ public sealed partial class LogsPage : Page
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        _isLoaded = true;
         _vm = App.ViewModel;
         _vm.PropertyChanged += OnVmChanged;
-        _vm.LogsUpdated += RefreshLists;
-        await _vm.RefreshLogsAsync();
-        await _vm.RefreshConnectionsAsync();
+        _vm.LogsUpdated += OnLogsUpdated;
+
+        _throttleTimer = DispatcherQueue.CreateTimer();
+        _throttleTimer.Interval = TimeSpan.FromMilliseconds(400);
+        _throttleTimer.IsRepeating = true;
+        _throttleTimer.Tick += (_, _) =>
+        {
+            if (!_pendingRefresh || !_isLoaded) return;
+            _pendingRefresh = false;
+            RefreshLists();
+        };
+        _throttleTimer.Start();
+
         RefreshLists();
+        try
+        {
+            await _vm.RefreshLogsAsync();
+            if (_showingConnections)
+            {
+                await _vm.RefreshConnectionsAsync();
+            }
+            if (_isLoaded) RefreshLists();
+        }
+        catch { }
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        _isLoaded = false;
+        if (_throttleTimer is not null)
+        {
+            _throttleTimer.Stop();
+            _throttleTimer = null;
+        }
         if (_vm is null) return;
         _vm.PropertyChanged -= OnVmChanged;
-        _vm.LogsUpdated -= RefreshLists;
+        _vm.LogsUpdated -= OnLogsUpdated;
+    }
+
+    private void OnLogsUpdated()
+    {
+        _pendingRefresh = true;
     }
 
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (_vm is null) return;
-        DiagExitIpText.Text = _vm.ExitIpSummary;
+        if (!_isLoaded || _vm is null) return;
+        if (e.PropertyName == nameof(MainViewModel.ExitIpSummary))
+        {
+            DiagExitIpText.Text = _vm.ExitIpSummary;
+        }
     }
 
     private void RefreshLists()
     {
-        if (_vm is null) return;
+        if (!_isLoaded || _vm is null) return;
         DiagExitIpText.Text = _vm.ExitIpSummary;
 
         var activeBg = new SolidColorBrush(Color.FromArgb(52, 14, 165, 233));
@@ -56,92 +101,48 @@ public sealed partial class LogsPage : Page
         BtnTabLogs.Content = $"即時核心日誌 ({_vm.Logs.Count})";
         BtnTabConns.Content = $"活動連線列表 ({_vm.ActiveConnectionsList.Count})";
 
-        LogsScroll.Visibility = _showingConnections ? Visibility.Collapsed : Visibility.Visible;
+        LogsTextBox.Visibility = _showingConnections ? Visibility.Collapsed : Visibility.Visible;
         ConnsScroll.Visibility = _showingConnections ? Visibility.Visible : Visibility.Collapsed;
 
         var q = FilterBox.Text?.Trim() ?? string.Empty;
 
         if (!_showingConnections)
         {
-            LogsPanel.Children.Clear();
-            var filtered = _vm.Logs.Where(l =>
-                string.IsNullOrEmpty(q) ||
-                l.Message.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                l.Level.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                l.Source.Contains(q, StringComparison.OrdinalIgnoreCase)).TakeLast(200);
-
-            foreach (var entry in filtered)
+            // Snapshot to avoid collection-modified exceptions while WS streams logs
+            var snapshot = _vm.Logs.ToArray();
+            var sb = new StringBuilder(capacity: Math.Min(snapshot.Length, 200) * 96);
+            int count = 0;
+            int start = Math.Max(0, snapshot.Length - 220);
+            for (int i = start; i < snapshot.Length; i++)
             {
-                Color lvlColor = entry.Level switch
+                var entry = snapshot[i];
+                if (!string.IsNullOrEmpty(q)
+                    && !entry.Message.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    && !entry.Level.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    && !entry.Source.Contains(q, StringComparison.OrdinalIgnoreCase))
                 {
-                    "error" => Color.FromArgb(255, 239, 68, 68),
-                    "warn" => Color.FromArgb(255, 245, 158, 11),
-                    "debug" => Color.FromArgb(255, 148, 163, 184),
-                    _ => Color.FromArgb(255, 14, 165, 233)
-                };
-
-                var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(4, 2, 4, 2) };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-                var ts = new TextBlock
-                {
-                    Text = entry.Timestamp,
-                    FontFamily = new FontFamily("Cascadia Code, Consolas"),
-                    FontSize = 11,
-                    Foreground = (Brush)Application.Current.Resources["VpMutedText"]
-                };
-                Grid.SetColumn(ts, 0);
-                row.Children.Add(ts);
-
-                var badge = new Border
-                {
-                    CornerRadius = new CornerRadius(4),
-                    Padding = new Thickness(6, 1, 6, 1),
-                    Background = new SolidColorBrush(Color.FromArgb(35, lvlColor.R, lvlColor.G, lvlColor.B)),
-                    Child = new TextBlock
-                    {
-                        Text = $"{entry.Level.ToUpperInvariant()}·{entry.Source}",
-                        FontSize = 10,
-                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                        Foreground = new SolidColorBrush(lvlColor)
-                    }
-                };
-                Grid.SetColumn(badge, 1);
-                row.Children.Add(badge);
-
-                var msg = new TextBlock
-                {
-                    Text = entry.Message,
-                    FontFamily = new FontFamily("Cascadia Code, Consolas"),
-                    FontSize = 12,
-                    TextWrapping = TextWrapping.Wrap,
-                    IsTextSelectionEnabled = true
-                };
-                Grid.SetColumn(msg, 2);
-                row.Children.Add(msg);
-
-                LogsPanel.Children.Add(row);
+                    continue;
+                }
+                sb.Append('[').Append(entry.Timestamp).Append("] [")
+                  .Append(entry.Level.ToUpperInvariant()).Append('·').Append(entry.Source)
+                  .Append("] ").AppendLine(entry.Message);
+                count++;
             }
 
-            if (LogsPanel.Children.Count == 0)
+            var rendered = count == 0 ? string.Empty : sb.ToString();
+            if (!string.Equals(LogsTextBox.Text, rendered, StringComparison.Ordinal))
             {
-                LogsPanel.Children.Add(new TextBlock
-                {
-                    Text = "尚無符合條件的核心日誌",
-                    Style = (Style)Application.Current.Resources["VpCaptionMutedStyle"]
-                });
+                LogsTextBox.Text = rendered;
             }
         }
         else
         {
             ConnsPanel.Children.Clear();
-            var filtered = _vm.ActiveConnectionsList.Where(c =>
+            var filtered = _vm.ActiveConnectionsList.ToArray().Where(c =>
                 string.IsNullOrEmpty(q) ||
                 c.Destination.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 c.Outbound.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                (c.Rule?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false));
+                (c.Rule?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)).Take(100);
 
             foreach (var conn in filtered)
             {
@@ -191,7 +192,12 @@ public sealed partial class LogsPage : Page
         }
     }
 
-    private void OnTabLogsClick(object sender, RoutedEventArgs e) { _showingConnections = false; RefreshLists(); }
+    private void OnTabLogsClick(object sender, RoutedEventArgs e)
+    {
+        _showingConnections = false;
+        RefreshLists();
+    }
+
     private async void OnTabConnsClick(object sender, RoutedEventArgs e)
     {
         _showingConnections = true;
@@ -199,7 +205,7 @@ public sealed partial class LogsPage : Page
         RefreshLists();
     }
 
-    private void OnFilterChanged(object sender, TextChangedEventArgs e) => RefreshLists();
+    private void OnFilterChanged(object sender, TextChangedEventArgs e) => _pendingRefresh = true;
 
     private async void OnRefreshClick(object sender, RoutedEventArgs e)
     {
@@ -212,12 +218,13 @@ public sealed partial class LogsPage : Page
     private async void OnClearLogsClick(object sender, RoutedEventArgs e)
     {
         if (_vm is not null) await _vm.ClearLogsAsync();
+        RefreshLists();
     }
 
     private void OnCopyLogsClick(object sender, RoutedEventArgs e)
     {
         if (_vm is null || _vm.Logs.Count == 0) return;
-        var text = string.Join(Environment.NewLine, _vm.Logs.Select(l => $"[{l.Timestamp}] [{l.Level.ToUpperInvariant()}/{l.Source}] {l.Message}"));
+        var text = string.Join(Environment.NewLine, _vm.Logs.ToArray().Select(l => $"[{l.Timestamp}] [{l.Level.ToUpperInvariant()}/{l.Source}] {l.Message}"));
         var pkg = new DataPackage();
         pkg.SetText(text);
         Clipboard.SetContent(pkg);

@@ -80,7 +80,9 @@ public sealed partial class SettingsPage : Page
         StrictDnsSwitch.IsOn = _vm.StrictRouteEnabled && _vm.PreventDnsLeakEnabled;
         LabsRewriteSwitch.IsOn = _vm.LabsHttpsRewriteEnabled;
         CloseToTraySwitch.IsOn = _vm.CloseToTrayEnabled;
+        DisconnectOnExitSwitch.IsOn = _vm.DisconnectOnExit;
         AutoStartSwitch.IsOn = _vm.AutoStartEnabled;
+        BtnClearCache.IsEnabled = !_vm.IsBusy;
 
         BtnStartService.IsEnabled = _vm.WindowsServiceInstalled && !_vm.WindowsServiceRunning && !_vm.IsBusy;
         BtnStopService.IsEnabled = _vm.WindowsServiceRunning && !_vm.IsBusy;
@@ -171,6 +173,17 @@ public sealed partial class SettingsPage : Page
     {
         if (_initializing || _vm is null) return;
         _vm.CloseToTrayEnabled = CloseToTraySwitch.IsOn;
+    }
+
+    private async void OnDisconnectOnExitToggled(object sender, RoutedEventArgs e)
+    {
+        if (_initializing || _vm is null) return;
+        await _vm.SetDisconnectOnExitAsync(DisconnectOnExitSwitch.IsOn);
+    }
+
+    private async void OnClearCacheClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is not null) await _vm.ClearCacheAsync();
     }
 
     private void OnAutoStartToggled(object sender, RoutedEventArgs e)

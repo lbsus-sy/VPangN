@@ -107,7 +107,7 @@ public sealed partial class NodesPage : Page
         NodeCountLabel.Text = $"{filtered.Count} / {_vm.Nodes.Count} 個節點";
         EmptyStateCard.Visibility = _vm.Nodes.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        // Render clean Hiddify-style 2-column (or 1-column on narrow windows) proxy card grid
+        // Render clean 2-column (or 1-column on narrow windows) proxy card grid
         NodesListPanel.Children.Clear();
         int cols = Math.Max(1, _gridColumns);
         for (int i = 0; i < filtered.Count; i += cols)
@@ -124,7 +124,7 @@ public sealed partial class NodesPage : Page
                 int origIdx = _vm.Nodes.IndexOf(node);
                 bool isSelected = string.Equals(_vm.SelectedOutbound, node.Tag, StringComparison.OrdinalIgnoreCase);
                 bool isResolved = string.Equals(_vm.ResolvedOutbound, node.Tag, StringComparison.OrdinalIgnoreCase);
-                var card = BuildHiddifyProxyCard(node, origIdx, isSelected, isResolved);
+                var card = BuildProxyCard(node, origIdx, isSelected, isResolved);
                 Grid.SetColumn(card, c);
                 rowGrid.Children.Add(card);
             }
@@ -212,12 +212,12 @@ public sealed partial class NodesPage : Page
     }
 
     /// <summary>
-    /// Hiddify-inspired compact, click-anywhere proxy card:
+    /// Compact, click-anywhere proxy card:
     ///   Top:    Flag + Node Name + overflow menu (⋯)
     ///   Middle: Protocol / Transport pill + Active / Auto-Fastest badge
     ///   Bottom: Crisp Real Delay indicator + optional TCPing & Speed MB/s badge
     /// </summary>
-    private Border BuildHiddifyProxyCard(NodeConfig node, int origIdx, bool isSelected, bool isResolved)
+    private Border BuildProxyCard(NodeConfig node, int origIdx, bool isSelected, bool isResolved)
     {
         bool active = isSelected || isResolved;
         var accent = isSelected ? Color.FromArgb(255, 16, 185, 129) : Color.FromArgb(255, 14, 165, 233);
@@ -312,7 +312,7 @@ public sealed partial class NodesPage : Page
         }
         root.Children.Add(metaRow);
 
-        // Row 3: Endpoint subtitle + Right-aligned Hiddify latency & speed metrics
+        // Row 3: Endpoint subtitle + Right-aligned latency & speed metrics
         var bottomRow = new Grid { ColumnSpacing = 8 };
         bottomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bottomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

@@ -24,6 +24,7 @@ type CompileOptions struct {
 	WarpAccount    *warp.Account
 	ShieldSets     []shields.CompiledShieldSet
 	XrayBridgeAddr string
+	CacheFilePath  string
 }
 
 // CompileSingBoxOptions translates a unified VPangNConfig into sing-box v1.14+ option.Options:
@@ -290,7 +291,11 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 		}
 		mtu := uint32(cfg.Engine.TUN.MTU)
 		if mtu == 0 {
-			mtu = 1400
+			mtu = 1280
+		}
+		// Prevent PMTU fragmentation blackholes when tunneling inside Cloudflare WARP WireGuard (MTU 1280).
+		if cfg.Warp.Enabled && mtu > 1280 {
+			mtu = 1280
 		}
 		dnsMode := ""
 		if cfg.DNS.PreventLeak {
@@ -338,7 +343,10 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 	)
 
 	// 7. Compile DNS (sing-box v1.12+/v1.14+ typed servers)
-	dnsOpts, err := compileDNSOptions(&cfg.DNS, availableTags, shieldDNSRules)
+	// Force IPv4-only resolution when WARP IPv6 is disabled so dual-stack websites never stall/timeout
+	// trying to dial IPv6 over an IPv4-only WireGuard WARP tunnel!
+	ipv4Only := cfg.Warp.Enabled && !cfg.Warp.IPv6
+	dnsOpts, err := compileDNSOptions(&cfg.DNS, availableTags, shieldDNSRules, ipv4Only)
 	if err != nil {
 		return option.Options{}, fmt.Errorf("compile DNS options: %w", err)
 	}
@@ -450,14 +458,23 @@ func CompileSingBoxOptions(cfg *schema.VPangNConfig, opts CompileOptions) (optio
 	}
 	sb.Route = routeOpts
 
-	// 9. Experimental Clash API (for external tooling & compatibility)
-	if cfg.Engine.ClashAPI.ExternalController != "" {
-		sb.Experimental = &option.ExperimentalOptions{
-			ClashAPI: &option.ClashAPIOptions{
-				ExternalController: cfg.Engine.ClashAPI.ExternalController,
-				Secret:             cfg.Engine.ClashAPI.Secret,
-			},
+	// 9. Experimental options: explicit writable cache-file path inside DataDir (prevents CWD/System32
+	// bbolt lock conflicts & "initialize cache-file: timeout") + optional Clash API.
+	exp := &option.ExperimentalOptions{}
+	if strings.TrimSpace(opts.CacheFilePath) != "" {
+		exp.CacheFile = &option.CacheFileOptions{
+			Enabled: true,
+			Path:    opts.CacheFilePath,
 		}
+	}
+	if cfg.Engine.ClashAPI.ExternalController != "" {
+		exp.ClashAPI = &option.ClashAPIOptions{
+			ExternalController: cfg.Engine.ClashAPI.ExternalController,
+			Secret:             cfg.Engine.ClashAPI.Secret,
+		}
+	}
+	if exp.CacheFile != nil || exp.ClashAPI != nil {
+		sb.Experimental = exp
 	}
 
 	return sb, nil
@@ -513,6 +530,8 @@ func compileWarpEndpoint(tag string, w *schema.WarpConfig, acc *warp.Account, de
 		MTU:        mtu,
 		Address:    addrs,
 		PrivateKey: acc.PrivateKey,
+		Workers:    2,
+		UDPTimeout: badoption.Duration(30 * time.Second),
 		Peers: []option.WireGuardPeer{
 			{
 				Address:                     host,
@@ -827,7 +846,7 @@ func compileMultiplex(m *schema.NodeMultiplexConfig) *option.OutboundMultiplexOp
 	}
 }
 
-func compileDNSOptions(d *schema.DNSConfig, availableTags map[string]bool, shieldDNSRules []option.DNSRule) (*option.DNSOptions, error) {
+func compileDNSOptions(d *schema.DNSConfig, availableTags map[string]bool, shieldDNSRules []option.DNSRule, ipv4Only bool) (*option.DNSOptions, error) {
 	if d == nil || len(d.Servers) == 0 {
 		return nil, nil
 	}
@@ -935,12 +954,18 @@ func compileDNSOptions(d *schema.DNSConfig, availableTags map[string]bool, shiel
 		finalSrv = servers[0].Tag
 	}
 
+	dnsStrategy := option.DomainStrategy(C.DomainStrategyPreferIPv4)
+	if ipv4Only {
+		dnsStrategy = option.DomainStrategy(C.DomainStrategyIPv4Only)
+	}
+
 	return &option.DNSOptions{
 		RawDNSOptions: option.RawDNSOptions{
 			Servers: servers,
 			Rules:   shieldDNSRules,
 			Final:   finalSrv,
 			DNSClientOptions: option.DNSClientOptions{
+				Strategy:         dnsStrategy,
 				IndependentCache: d.IndependentCache,
 			},
 		},

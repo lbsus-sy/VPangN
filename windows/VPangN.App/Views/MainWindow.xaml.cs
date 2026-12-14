@@ -15,6 +15,7 @@ namespace VPangN.App.Views;
 public sealed partial class MainWindow : Window
 {
     private bool _exiting;
+    private bool _exitSequenceRunning;
     private string _lastTraySemanticState = string.Empty;
     private AppWindow? _appWindow;
 
@@ -244,10 +245,26 @@ public sealed partial class MainWindow : Window
     private async void OnTrayShieldsAggressiveClick(object sender, RoutedEventArgs e)
         => await App.ViewModel.SetShieldsLevelAsync(VPangNConstants.ShieldsAggressive);
 
-    private void OnTrayExitClick(object sender, RoutedEventArgs e)
+    private async void OnTrayExitClick(object sender, RoutedEventArgs e)
     {
+        await ExitApplicationGracefullyAsync();
+    }
+
+    public async Task ExitApplicationGracefullyAsync()
+    {
+        if (_exitSequenceRunning) return;
+        _exitSequenceRunning = true;
         _exiting = true;
-        Close();
+
+        bool disconnectOnExit = App.ViewModel.DisconnectOnExit;
+        App.ViewModel.StopBackgroundLoops();
+        try { TrayIcon.Dispose(); } catch { }
+
+        await Task.Run(() => App.ShutdownCore(disconnectOnExit));
+
+        try { Close(); } catch { }
+        try { Application.Current.Exit(); } catch { }
+        Environment.Exit(0);
     }
 
     private void OnGlobalErrorClosed(InfoBar sender, object args)
@@ -257,9 +274,11 @@ public sealed partial class MainWindow : Window
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
+        if (_exitSequenceRunning) return;
+        _exitSequenceRunning = true;
         App.ViewModel.StopBackgroundLoops();
         try { TrayIcon.Dispose(); } catch { }
-        App.ShutdownCore();
-        _ = _exiting;
+        App.ShutdownCore(App.ViewModel.DisconnectOnExit);
+        try { Application.Current.Exit(); } catch { }
     }
 }

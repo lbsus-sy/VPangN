@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -139,36 +142,58 @@ func (e *SingBoxEngine) Start(ctx context.Context, cfg *schema.VPangNConfig, opt
 		}
 	}
 
-	sbOpts, err := CompileSingBoxOptions(clonedCfg, CompileOptions{
-		WarpAccount:    opts.WarpAccount,
-		ShieldSets:     compiledShields,
-		XrayBridgeAddr: xrayAddr,
-	})
+	cachePath := ""
+	if e.shieldMgr != nil && strings.TrimSpace(e.shieldMgr.DataDir) != "" {
+		cachePath = filepath.Join(filepath.Dir(e.shieldMgr.DataDir), "cache.db")
+	} else {
+		cachePath = filepath.Join(os.TempDir(), fmt.Sprintf("vpangn-cache-%d.db", os.Getpid()))
+	}
+
+	buildAndStart := func(cfPath string) (*box.Box, *TelemetryTracker, error) {
+		sbOpts, compErr := CompileSingBoxOptions(clonedCfg, CompileOptions{
+			WarpAccount:    opts.WarpAccount,
+			ShieldSets:     compiledShields,
+			XrayBridgeAddr: xrayAddr,
+			CacheFilePath:  cfPath,
+		})
+		if compErr != nil {
+			return nil, nil, fmt.Errorf("compile sing-box options: %w", compErr)
+		}
+
+		boxCtx := include.Context(context.Background())
+		if opts.PlatformInterface != nil {
+			boxCtx = singService.ContextWith[adapter.PlatformInterface](boxCtx, opts.PlatformInterface)
+		}
+		inst, newErr := box.New(box.Options{
+			Context:           boxCtx,
+			Options:           sbOpts,
+			PlatformLogWriter: &singBoxLogWriter{buf: e.logs},
+		})
+		if newErr != nil {
+			return nil, nil, fmt.Errorf("create sing-box instance: %w", newErr)
+		}
+
+		tr := NewTelemetryTracker(e.shieldStats)
+		inst.Router().AppendTracker(tr)
+
+		if startErr := inst.Start(); startErr != nil {
+			_ = inst.Close()
+			return nil, nil, fmt.Errorf("start sing-box instance: %w", startErr)
+		}
+		return inst, tr, nil
+	}
+
+	instance, tracker, err := buildAndStart(cachePath)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "cache-file") {
+		// Auto-recover from locked/corrupt cache.db using an isolated per-PID cache path!
+		fallbackPath := filepath.Join(filepath.Dir(cachePath), fmt.Sprintf("cache-%d.db", os.Getpid()))
+		_ = os.Remove(fallbackPath)
+		e.logs.Append("warn", "core", fmt.Sprintf("快取檔鎖定（%v），已自動切換獨立快取恢復啟動", err))
+		instance, tracker, err = buildAndStart(fallbackPath)
+	}
 	if err != nil {
-		return fmt.Errorf("compile sing-box options: %w", err)
-	}
-
-	boxCtx := include.Context(context.Background())
-	if opts.PlatformInterface != nil {
-		boxCtx = singService.ContextWith[adapter.PlatformInterface](boxCtx, opts.PlatformInterface)
-	}
-	instance, err := box.New(box.Options{
-		Context:           boxCtx,
-		Options:           sbOpts,
-		PlatformLogWriter: &singBoxLogWriter{buf: e.logs},
-	})
-	if err != nil {
-		e.logs.Append("error", "core", fmt.Sprintf("建立 sing-box 實例失敗: %v", err))
-		return fmt.Errorf("create sing-box instance: %w", err)
-	}
-
-	tracker := NewTelemetryTracker(e.shieldStats)
-	instance.Router().AppendTracker(tracker)
-
-	if err := instance.Start(); err != nil {
-		_ = instance.Close()
 		e.logs.Append("error", "core", fmt.Sprintf("啟動 sing-box 失敗: %v", err))
-		return fmt.Errorf("start sing-box instance: %w", err)
+		return err
 	}
 
 	e.instance = instance

@@ -259,6 +259,15 @@ public sealed class RoutingModeResponse
     [JsonPropertyName("status")] public EngineStatus Status { get; set; } = new();
 }
 
+public sealed class ClearCacheResponse
+{
+    [JsonPropertyName("cleared")] public bool Cleared { get; set; }
+    [JsonPropertyName("was_running")] public bool WasRunning { get; set; }
+    [JsonPropertyName("freed_bytes")] public long FreedBytes { get; set; }
+    [JsonPropertyName("removed_files")] public int RemovedFiles { get; set; }
+    [JsonPropertyName("status")] public EngineStatus Status { get; set; } = new();
+}
+
 public sealed class NodeCountActionResponse
 {
     [JsonPropertyName("removed")] public int Removed { get; set; }

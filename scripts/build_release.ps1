@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = "v1.2.0",
+    [string]$Version = "v1.3.0",
     [switch]$SkipCore,
     [switch]$SkipAndroid
 )
@@ -75,12 +75,13 @@ Remove-Item -Recurse -Force $SvcOut -ErrorAction SilentlyContinue
 3. 一鍵 WARP 秒連：
    - 點擊首頁中央大按鈕，自動向 Cloudflare WARP 註冊加密金鑰、啟動 sing-box 並以標準 WinINet 格式（127.0.0.1:20808）自動設定 Windows 系統代理。
    - 可於首頁點擊「檢測出口 / WARP」即時驗證真實出口 IP 與 warp=on 狀態。
-4. 訂閱分組與 v2rayN/Hiddify 全套測速：
-   - 前往「訂閱與節點庫」貼上訂閱連結（支援 Base64 / URI / Clash YAML / sing-box JSON），自動依訂閱分組並建立自動挑選最快節點群組（亦可點擊任意單節點毫秒級熱切換）。
+4. 訂閱分組與全套節點測速：
+   - 前往「代理節點與訂閱」貼上訂閱連結（支援 Base64 / URI / Clash YAML / sing-box JSON），自動依訂閱分組並建立自動挑選最快節點群組（亦可點擊任意單節點毫秒級熱切換）。
    - 支援 TCPing、真連接延遲 (URLTest)、真實下載測速 (MB/s)、排序、去重、移除無效節點與 QR 碼分享。
-5. 系統匣常駐與退出：
+5. 系統匣常駐、自動斷開與快取修復：
    - 點擊視窗右上角關閉按鈕（X）會縮小至右下角系統匣常駐不斷線。
    - 右鍵系統匣圖示可快速切換路由模式（規則分流／全域代理／直連）、系統代理／WinTUN、訂閱節點與護盾；點選「退出 VPangN（唯鵬鵬）」將優雅關閉並自動還原 Windows 系統代理。
+   - 預設開啟「退出／異常時自動斷開 VPN」防護；如遇任何異常可於「設定與關於」點擊「清除快取並修復」一鍵重置狀態。
 6. 開啟 WinTUN 全域通道（進階推薦）：
    - 前往「設定與關於」→ 點擊「安裝並啟動背景服務 (UAC)」後，一般權限即可一鍵開啟 WinTUN 全域接管（零洩漏 DNS 劫持 + 休眠／斷網自動重連）。
 

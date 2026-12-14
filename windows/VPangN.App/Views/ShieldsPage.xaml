@@ -3,11 +3,11 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Padding="28,20,28,28" Spacing="18" MaxWidth="1180">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Padding="24,18,24,24" Spacing="18" HorizontalAlignment="Stretch">
             <StackPanel>
                 <TextBlock Text="VPangN Shields 系統級去廣告護盾" FontSize="24" FontWeight="Bold" />
-                <TextBlock Text="在 DNS 與 Route 層自動編譯 AdGuard DNS / OISD / EasyList 二進位 .srs，並同步阻斷廣告域名 QUIC (UDP/443)" Style="{StaticResource VpCaptionMutedStyle}" />
+                <TextBlock Text="在 DNS 與 Route 層自動編譯 AdGuard DNS / OISD / HaGeZi PRO 二進位 .srs，並同步阻斷廣告域名 QUIC (UDP/443)" Style="{StaticResource VpCaptionMutedStyle}" />
             </StackPanel>
 
             <!-- Three-Tier Selection Cards -->
@@ -36,7 +36,7 @@
                                     <TextBlock Text="預設推薦" FontSize="11" Foreground="#10B981" />
                                 </Border>
                             </StackPanel>
-                            <TextBlock Text="啟用 AdGuard DNS + OISD Small，兼顧清爽無廣告與零誤殺相容性" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                            <TextBlock Text="啟用 AdGuard DNS + OISD Small + HaGeZi Multi PRO，高攔截率且兼顧日常瀏覽零誤殺" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
                 </Button>
@@ -45,7 +45,7 @@
                     <Border x:Name="BorderAggressive" Style="{StaticResource VpGlassCardStyle}">
                         <StackPanel Spacing="6">
                             <TextBlock Text="強力護盾" FontSize="16" FontWeight="SemiBold" Foreground="#8B5CF6" />
-                            <TextBlock Text="完整掛載 AdGuard + OISD Big + EasyList，深度封鎖應用程式遙測與追蹤器" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
+                            <TextBlock Text="完整掛載 AdGuard + OISD Big + HaGeZi PRO++，深度封鎖廣告、遙測與追蹤器" Style="{StaticResource VpCaptionMutedStyle}" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
                 </Button>
@@ -78,7 +78,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                 <TextBlock Text="內建規則集 (.srs)" Style="{StaticResource VpSectionHeaderStyle}" />
-                                <TextBlock x:Name="TotalRulesHintText" Text="支援 AdGuard DNS / OISD 自動同步" Style="{StaticResource VpCaptionMutedStyle}" />
+                                <TextBlock x:Name="TotalRulesHintText" Text="支援 AdGuard DNS / OISD / HaGeZi PRO 自動同步" Style="{StaticResource VpCaptionMutedStyle}" />
                             </StackPanel>
                             <Button x:Name="BtnUpdateShields" Grid.Column="1" Content="🔄 立即更新規則庫" CornerRadius="10" VerticalAlignment="Center" Click="OnUpdateShieldsClick" />
                         </Grid>

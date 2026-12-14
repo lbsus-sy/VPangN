@@ -95,7 +95,7 @@ public sealed partial class DashboardPage : Page
         };
         ExitIpSummaryText.Text = _vm.ExitIpSummary;
 
-        // Live Hiddify-style Real Delay display + 60s auto-refresh status
+        // Live Real Delay display + 60s auto-refresh status
         HeroDelayText.Text = _vm.IsConnected ? _vm.ActiveRealDelayDisplay : "-- ms";
         HeroDelayTimestampText.Text = _vm.ActiveDelayLastUpdatedDisplay;
         BtnRefreshDelay.IsEnabled = _vm.IsConnected && !_vm.IsRefreshingActiveDelay;
@@ -115,7 +115,7 @@ public sealed partial class DashboardPage : Page
         var clear = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
         BtnModeWarp.Background = _vm.ActiveMode == VPangNConstants.ModeWarp ? new SolidColorBrush(Color.FromArgb(52, 245, 158, 11)) : clear;
         BtnModeCustom.Background = _vm.ActiveMode == VPangNConstants.ModeCustom ? activeBg : clear;
-        BtnModeChain.Background = _vm.ActiveMode == VPangNConstants.ModeChainWarp || _vm.WarpChainEnabled ? activeBg : clear;
+        BtnModeChain.Background = _vm.ActiveMode == VPangNConstants.ModeChainWarp ? new SolidColorBrush(Color.FromArgb(52, 139, 92, 246)) : clear;
 
         // Highlight active routing mode button
         var routeActiveBg = new SolidColorBrush(Color.FromArgb(52, 16, 185, 129));
@@ -154,7 +154,7 @@ public sealed partial class DashboardPage : Page
     private sealed record ProfileOption(string TargetTag, string Icon, string Title, string Subtitle, Color AccentColor);
 
     /// <summary>
-    /// Hiddify-style clean Profile Selector: displays ONLY top-level Profiles (WARP, each Subscription's Auto-Fastest group,
+    /// Clean Profile Selector: displays ONLY top-level Profiles (WARP, each Subscription's Auto-Fastest group,
     /// Auto-Failover for manual nodes, Chain Detour, Direct) instead of dumping dozens of individual nodes onto the Dashboard.
     /// </summary>
     private void RefreshProfileCards()

@@ -212,6 +212,18 @@ class VPangNVpnService : VpnService() {
         tunPfd = null
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        serviceScope.launch {
+            val shouldDisconnect = runCatching {
+                VPangNApplication.instance.coreOrNull()?.getConfig()?.meta?.disconnectOnExit ?: true
+            }.getOrDefault(true)
+            if (shouldDisconnect) {
+                stopTunnelAndService()
+            }
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onRevoke() {
         serviceScope.launch { stopTunnelAndService() }
         super.onRevoke()

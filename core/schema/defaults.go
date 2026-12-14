@@ -7,10 +7,12 @@ import (
 	"github.com/google/uuid"
 )
 
+func boolPtr(v bool) *bool { return &v }
+
 // NewDefaultConfig constructs an out-of-the-box VPangN configuration:
 // - Zero-config built-in Cloudflare WARP ready for one-click connect
 // - 5 visual strategy group cards + main selector & auto-urltest
-// - Standard VPangN Shields (AdGuard DNS + OISD Small + QUIC/UDP-443 ad blocking)
+// - Standard VPangN Shields (AdGuard DNS + OISD Small + HaGeZi Multi PRO + QUIC/UDP-443 ad blocking)
 // - Leak-preventing DoH DNS and disabled-by-default Labs HTTPS Rewrite
 func NewDefaultConfig() *VPangNConfig {
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -18,12 +20,13 @@ func NewDefaultConfig() *VPangNConfig {
 	return &VPangNConfig{
 		SchemaVersion: CurrentSchemaVersion,
 		Meta: MetaConfig{
-			ProfileID:     uuid.NewString(),
-			Name:          "VPangN Default",
-			ActiveMode:    ModeWarp,
-			RoutingMode:   RoutingModeRule,
-			SelectedGroup: TagProxySelect,
-			UpdatedAt:     now,
+			ProfileID:        uuid.NewString(),
+			Name:             "VPangN Default",
+			ActiveMode:       ModeWarp,
+			RoutingMode:      RoutingModeRule,
+			SelectedGroup:    TagProxySelect,
+			DisconnectOnExit: boolPtr(true),
+			UpdatedAt:        now,
 		},
 		Engine: EngineConfig{
 			PrimaryCore: CoreSingBox,
@@ -42,7 +45,7 @@ func NewDefaultConfig() *VPangNConfig {
 			TUN: TUNConfig{
 				Enabled:       false,
 				InterfaceName: "vpangn-tun",
-				MTU:           1400,
+				MTU:           1280,
 				Inet4Address:  "172.19.0.1/30",
 				Inet6Address:  "fdfe:dcba:9876::1/126",
 				Stack:         "mixed",
@@ -270,6 +273,16 @@ func NewDefaultConfig() *VPangNConfig {
 					UpdateIntervalHours: 24,
 				},
 				{
+					ID:                  "shield-hagezi-pro",
+					Tag:                 "shields-hagezi-pro",
+					Name:                "HaGeZi Multi PRO",
+					Tier:                ShieldsStandard,
+					URL:                 "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt",
+					Format:              "adguard",
+					Enabled:             true,
+					UpdateIntervalHours: 24,
+				},
+				{
 					ID:                  "shield-oisd-big",
 					Tag:                 "shields-oisd-big",
 					Name:                "OISD Big",
@@ -282,10 +295,10 @@ func NewDefaultConfig() *VPangNConfig {
 				{
 					ID:                  "shield-easylist",
 					Tag:                 "shields-easylist",
-					Name:                "EasyList & EasyPrivacy",
+					Name:                "HaGeZi PRO++ & EasyPrivacy",
 					Tier:                ShieldsAggressive,
-					URL:                 "https://easylist.to/easylist/easylist.txt",
-					Format:              "easylist",
+					URL:                 "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.plus.txt",
+					Format:              "adguard",
 					Enabled:             true,
 					UpdateIntervalHours: 48,
 				},

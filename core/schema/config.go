@@ -101,13 +101,22 @@ type VPangNConfig struct {
 
 // MetaConfig tracks profile identity and current active routing mode.
 type MetaConfig struct {
-	ProfileID      string `json:"profile_id"`
-	Name           string `json:"name"`
-	ActiveMode     string `json:"active_mode"`
-	RoutingMode    string `json:"routing_mode,omitempty"` // rule | global | direct
-	SelectedGroup  string `json:"selected_group"`
-	SelectedNodeID string `json:"selected_node_id,omitempty"`
-	UpdatedAt      string `json:"updated_at"`
+	ProfileID        string `json:"profile_id"`
+	Name             string `json:"name"`
+	ActiveMode       string `json:"active_mode"`
+	RoutingMode      string `json:"routing_mode,omitempty"` // rule | global | direct
+	SelectedGroup    string `json:"selected_group"`
+	SelectedNodeID   string `json:"selected_node_id,omitempty"`
+	DisconnectOnExit *bool  `json:"disconnect_on_exit,omitempty"`
+	UpdatedAt        string `json:"updated_at"`
+}
+
+// ShouldDisconnectOnExit reports whether exiting or crashing the UI should automatically disconnect VPN (defaults to true).
+func (m *MetaConfig) ShouldDisconnectOnExit() bool {
+	if m == nil || m.DisconnectOnExit == nil {
+		return true
+	}
+	return *m.DisconnectOnExit
 }
 
 // EngineConfig configures the proxy core, local inbounds, TUN, and APIs.

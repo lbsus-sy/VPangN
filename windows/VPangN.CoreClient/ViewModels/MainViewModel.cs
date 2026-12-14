@@ -56,9 +56,10 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<ActiveConnectionInfoDto> ActiveConnectionsList { get; } = [];
     public event Action? LogsUpdated;
 
-    // --- Windows Desktop UX (Close-to-Tray, Auto-Start, Native WinINet Proxy) ---
+    // --- Windows Desktop UX (Close-to-Tray, Disconnect-on-Exit, Auto-Start, Native WinINet Proxy) ---
     public bool ManageWindowsSystemProxy { get; set; }
     [ObservableProperty] private bool _closeToTrayEnabled = true;
+    [ObservableProperty] private bool _disconnectOnExit = true;
     [ObservableProperty] private bool _autoStartEnabled = WindowsSystemProxy.IsAutoStartEnabled();
 
     // --- Live Traffic & Smooth Curve Ring Buffer ---
@@ -306,10 +307,26 @@ public sealed partial class MainViewModel : ObservableObject
             if (IsConnected)
             {
                 var resp = await _api.SelectOutboundAsync(groupTag, outboundTag, ct).ConfigureAwait(false);
+                if (groupTag == VPangNConstants.TagProxySelect)
+                {
+                    var inferredMode = InferActiveModeForOutbound(outboundTag);
+                    ConfigStore.CommitVisualChange(cfg =>
+                    {
+                        cfg.Meta.ActiveMode = inferredMode;
+                        var grp = cfg.Groups.FirstOrDefault(g => g.Tag == groupTag);
+                        if (grp is not null) grp.Selected = outboundTag;
+                        cfg.Meta.SelectedNodeId = outboundTag;
+                    }, ConfigChangeOrigin.QuickAction);
+                    await ConfigStore.SaveToCoreAsync(_api, reload: false, ct).ConfigureAwait(false);
+                }
                 _dispatchUI(() =>
                 {
                     ApplyEngineStatus(resp.Status);
-                    StatusBannerMessage = $"已熱切換 {groupTag} → {outboundTag}（{resp.SwitchMicrosec / 1000.0:0.00} ms · 不斷流）";
+                    if (groupTag == VPangNConstants.TagProxySelect)
+                    {
+                        ActiveMode = InferActiveModeForOutbound(outboundTag);
+                    }
+                    StatusBannerMessage = $"已熱切換 {groupTag} → {Formatters.FormatOutboundLabel(outboundTag, Subscriptions)}（{resp.SwitchMicrosec / 1000.0:0.00} ms · 不斷流）";
                     LastError = null;
                 });
                 if (groupTag == VPangNConstants.TagProxySelect)
@@ -323,13 +340,21 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     var grp = cfg.Groups.FirstOrDefault(g => g.Tag == groupTag);
                     if (grp is not null) grp.Selected = outboundTag;
-                    if (groupTag == cfg.Meta.SelectedGroup) cfg.Meta.SelectedNodeId = outboundTag;
+                    if (groupTag == cfg.Meta.SelectedGroup)
+                    {
+                        cfg.Meta.SelectedNodeId = outboundTag;
+                        cfg.Meta.ActiveMode = InferActiveModeForOutbound(outboundTag);
+                    }
                 }, ConfigChangeOrigin.QuickAction);
                 await ConfigStore.SaveToCoreAsync(_api, reload: false, ct).ConfigureAwait(false);
                 _dispatchUI(() =>
                 {
                     SelectedOutbound = outboundTag;
-                    StatusBannerMessage = $"已預選 {groupTag} → {outboundTag}";
+                    if (groupTag == VPangNConstants.TagProxySelect)
+                    {
+                        ActiveMode = InferActiveModeForOutbound(outboundTag);
+                    }
+                    StatusBannerMessage = $"已預選 {groupTag} → {Formatters.FormatOutboundLabel(outboundTag, Subscriptions)}";
                 });
             }
         }
@@ -339,11 +364,50 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    private static string InferActiveModeForOutbound(string outboundTag) => outboundTag switch
+    {
+        VPangNConstants.TagWarpBuiltin => VPangNConstants.ModeWarp,
+        VPangNConstants.TagWarpChain => VPangNConstants.ModeChainWarp,
+        _ => VPangNConstants.ModeCustom
+    };
+
+    private static string ResolveBestCustomOutbound(VPangNConfig cfg, string currentSelected)
+    {
+        bool IsCustomTag(string? tag)
+        {
+            if (string.IsNullOrWhiteSpace(tag)) return false;
+            if (tag is VPangNConstants.TagWarpBuiltin or VPangNConstants.TagWarpChain or VPangNConstants.TagDirect or VPangNConstants.TagReject)
+                return false;
+            if (tag == VPangNConstants.TagAutoUrlTest) return cfg.Nodes.Count > 1;
+            if (tag.StartsWith("sub-auto-", StringComparison.OrdinalIgnoreCase))
+            {
+                return cfg.Subscriptions.Any(s =>
+                    s.NodeCount > 0 && string.Equals(
+                        string.IsNullOrWhiteSpace(s.AutoGroupTag) ? $"sub-auto-{(s.Id.Length > 12 ? s.Id[..12] : s.Id)}" : s.AutoGroupTag,
+                        tag, StringComparison.OrdinalIgnoreCase));
+            }
+            return cfg.Nodes.Any(n => n.Enabled && string.Equals(n.Tag, tag, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (IsCustomTag(currentSelected)) return currentSelected;
+
+        var firstSub = cfg.Subscriptions.FirstOrDefault(s => s.NodeCount > 0);
+        if (firstSub is not null)
+        {
+            return string.IsNullOrWhiteSpace(firstSub.AutoGroupTag)
+                ? $"sub-auto-{(firstSub.Id.Length > 12 ? firstSub.Id[..12] : firstSub.Id)}"
+                : firstSub.AutoGroupTag;
+        }
+        if (cfg.Nodes.Count(n => n.Enabled) > 1) return VPangNConstants.TagAutoUrlTest;
+        return cfg.Nodes.FirstOrDefault(n => n.Enabled)?.Tag ?? VPangNConstants.TagWarpBuiltin;
+    }
+
     public async Task SetModeAsync(string mode, bool? chainWarp = null, CancellationToken ct = default)
     {
         if (_api is null) return;
-        bool wantsCustom = mode == VPangNConstants.ModeCustom || mode == VPangNConstants.ModeChainWarp || chainWarp == true;
-        if (wantsCustom && ConfigStore.CurrentConfig.Nodes.Count == 0)
+        bool wantsChain = mode == VPangNConstants.ModeChainWarp || chainWarp == true;
+        bool wantsCustom = mode == VPangNConstants.ModeCustom || wantsChain;
+        if (wantsCustom && ConfigStore.CurrentConfig.Nodes.Count(n => n.Enabled) == 0)
         {
             _dispatchUI(() =>
             {
@@ -353,34 +417,97 @@ public sealed partial class MainViewModel : ObservableObject
             });
             return;
         }
+
+        string effectiveMode = wantsChain ? VPangNConstants.ModeChainWarp : mode;
+        bool prevChainEnabled = ConfigStore.CurrentConfig.Warp.ChainDetour.Enabled;
+        string prevUpstream = ConfigStore.CurrentConfig.Warp.ChainDetour.UpstreamTag ?? string.Empty;
+        string targetOutbound = VPangNConstants.TagWarpBuiltin;
+        bool needsEngineReload = false;
+
         try
         {
             ConfigStore.CommitVisualChange(cfg =>
             {
-                cfg.Meta.ActiveMode = mode;
-                if (chainWarp.HasValue)
-                {
-                    cfg.Warp.ChainDetour.Enabled = chainWarp.Value;
-                }
-                else if (mode == VPangNConstants.ModeChainWarp)
-                {
-                    cfg.Warp.ChainDetour.Enabled = true;
-                }
-                else if (mode == VPangNConstants.ModeWarp)
+                cfg.Meta.ActiveMode = effectiveMode;
+                if (effectiveMode == VPangNConstants.ModeWarp)
                 {
                     cfg.Warp.Enabled = true;
                     cfg.Warp.ChainDetour.Enabled = false;
+                    targetOutbound = VPangNConstants.TagWarpBuiltin;
                 }
+                else if (effectiveMode == VPangNConstants.ModeChainWarp)
+                {
+                    cfg.Warp.Enabled = true;
+                    cfg.Warp.ChainDetour.Enabled = true;
+                    var upstream = ResolveBestCustomOutbound(cfg, SelectedOutbound);
+                    // WireGuard detour prefers a concrete node or auto-group; pick concrete node if upstream is virtual
+                    var concreteUpstream = cfg.Nodes.FirstOrDefault(n => n.Enabled && string.Equals(n.Tag, upstream, StringComparison.OrdinalIgnoreCase))?.Tag
+                        ?? cfg.Nodes.FirstOrDefault(n => n.Enabled)?.Tag
+                        ?? upstream;
+                    cfg.Warp.ChainDetour.UpstreamTag = concreteUpstream;
+                    targetOutbound = VPangNConstants.TagWarpChain;
+                }
+                else // ModeCustom
+                {
+                    cfg.Warp.ChainDetour.Enabled = false;
+                    targetOutbound = ResolveBestCustomOutbound(cfg, SelectedOutbound);
+                }
+
+                var proxyGroup = cfg.Groups.FirstOrDefault(g => g.Tag == VPangNConstants.TagProxySelect);
+                if (proxyGroup is not null)
+                {
+                    proxyGroup.Selected = targetOutbound;
+                }
+                cfg.Meta.SelectedNodeId = targetOutbound;
+
+                needsEngineReload = cfg.Warp.ChainDetour.Enabled != prevChainEnabled
+                    || (cfg.Warp.ChainDetour.Enabled && !string.Equals(cfg.Warp.ChainDetour.UpstreamTag, prevUpstream, StringComparison.Ordinal));
             }, ConfigChangeOrigin.QuickAction);
 
-            await ConfigStore.SaveToCoreAsync(_api, reload: IsConnected, ct).ConfigureAwait(false);
-            var env = await _api.GetStatusAsync(ct).ConfigureAwait(false);
-            _dispatchUI(() =>
+            if (IsConnected && !needsEngineReload)
             {
-                ApplyStatusEnvelope(env);
-                LastError = null;
-                StatusBannerMessage = $"已切換模式：{mode}";
-            });
+                // Zero-restart millisecond hot-switch!
+                await ConfigStore.SaveToCoreAsync(_api, reload: false, ct).ConfigureAwait(false);
+                var switchResp = await _api.SelectOutboundAsync(VPangNConstants.TagProxySelect, targetOutbound, ct).ConfigureAwait(false);
+                var modeLabel = effectiveMode switch
+                {
+                    VPangNConstants.ModeWarp => "內建 WARP",
+                    VPangNConstants.ModeChainWarp => "自訂節點 + WARP 鏈式落地",
+                    _ => $"自訂節點（{Formatters.FormatOutboundLabel(targetOutbound, Subscriptions)}）"
+                };
+                _dispatchUI(() =>
+                {
+                    ApplyEngineStatus(switchResp.Status);
+                    ActiveMode = effectiveMode;
+                    LastError = null;
+                    StatusBannerMessage = $"已切換至 {modeLabel}（{switchResp.SwitchMicrosec / 1000.0:0.00} ms · 不斷流）";
+                });
+            }
+            else
+            {
+                await ConfigStore.SaveToCoreAsync(_api, reload: IsConnected, ct).ConfigureAwait(false);
+                var env = await _api.GetStatusAsync(ct).ConfigureAwait(false);
+                var modeLabel = effectiveMode switch
+                {
+                    VPangNConstants.ModeWarp => "內建 WARP",
+                    VPangNConstants.ModeChainWarp => "自訂節點 + WARP 鏈式落地",
+                    _ => $"自訂節點（{Formatters.FormatOutboundLabel(targetOutbound, Subscriptions)}）"
+                };
+                _dispatchUI(() =>
+                {
+                    ApplyStatusEnvelope(env);
+                    ActiveMode = effectiveMode;
+                    SelectedOutbound = targetOutbound;
+                    LastError = null;
+                    StatusBannerMessage = $"已切換至 {modeLabel}";
+                });
+            }
+
+            if (IsConnected)
+            {
+                _ = RefreshActiveDelayAsync();
+                _ = CheckExitIPAsync();
+            }
         }
         catch (Exception ex)
         {
@@ -390,6 +517,93 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(WarpChainEnabled));
                 LastError = $"切換模式失敗：{ex.Message}";
             });
+        }
+    }
+
+    public async Task SetDisconnectOnExitAsync(bool enabled, CancellationToken ct = default)
+    {
+        DisconnectOnExit = enabled;
+        if (_api is null) return;
+        try
+        {
+            ConfigStore.CommitVisualChange(cfg =>
+            {
+                cfg.Meta.DisconnectOnExit = enabled;
+            }, ConfigChangeOrigin.QuickAction);
+            await ConfigStore.SaveToCoreAsync(_api, reload: false, ct).ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                StatusBannerMessage = enabled
+                    ? "已開啟：程式退出或異常時自動斷開 VPN 並還原系統代理"
+                    : "已關閉：程式退出後背景 VPN 將維持運行（下次開啟自動接管狀態）";
+                LastError = null;
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"儲存退出行為失敗：{ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public async Task ClearCacheAsync()
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        LastError = null;
+        try
+        {
+            _dispatchUI(() => StatusBannerMessage = "正在清除快取、規則集與修復異常狀態…");
+            if (_api is not null)
+            {
+                try
+                {
+                    var resp = await _api.ClearCacheAsync().ConfigureAwait(false);
+                    if (ManageWindowsSystemProxy)
+                    {
+                        WindowsSystemProxy.Clear();
+                    }
+                    var cfg = await _api.GetConfigAsync().ConfigureAwait(false);
+                    _dispatchUI(() =>
+                    {
+                        ConfigStore.LoadFromServer(cfg);
+                        ApplyEngineStatus(resp.Status);
+                        Logs.Clear();
+                        LogsUpdated?.Invoke();
+                        ActiveRealDelayMs = 0;
+                        ActiveRealDelayDisplay = "-- ms";
+                        StatusBannerMessage = $"快取已清除（移除 {resp.RemovedFiles} 個快取檔，釋放 {Formatters.FormatBytes(resp.FreedBytes)}）";
+                        LastError = null;
+                    });
+                    return;
+                }
+                catch
+                {
+                    // Fall through to emergency local state reset if core is unresponsive
+                }
+            }
+
+            var (removed, freed) = CoreProcessManager.EmergencyResetLocalState();
+            _dispatchUI(() =>
+            {
+                IsConnected = false;
+                SemanticState = VPangNConstants.SemanticDisconnected;
+                StatusTitle = "未連線";
+                StatusBannerMessage = $"已完成緊急修復與快取清除（移除 {removed} 個檔案，釋放 {Formatters.FormatBytes(freed)}），正在重新連線核心…";
+            });
+
+            if (ReconnectCoreRequested is not null)
+            {
+                await ReconnectCoreRequested(CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"清除快取失敗：{ex.Message}");
+        }
+        finally
+        {
+            _dispatchUI(() => IsBusy = false);
         }
     }
 
@@ -1366,6 +1580,7 @@ public sealed partial class MainViewModel : ObservableObject
             IsConfigDirty = ConfigStore.IsDirty;
             ActiveMode = cfg.Meta.ActiveMode;
             RoutingMode = string.IsNullOrWhiteSpace(cfg.Meta.RoutingMode) ? VPangNConstants.RoutingModeRule : cfg.Meta.RoutingMode;
+            DisconnectOnExit = cfg.Meta.DisconnectOnExit ?? true;
             WarpChainEnabled = cfg.Warp.ChainDetour.Enabled;
             SetSystemProxyEnabled = cfg.Engine.MixedInbound.SetSystemProxy;
             ShieldsLevel = cfg.Shields.Level;
@@ -1457,6 +1672,10 @@ public sealed partial class MainViewModel : ObservableObject
         RoutingMode = string.IsNullOrEmpty(st.RoutingMode) ? RoutingMode : st.RoutingMode;
         SelectedOutbound = string.IsNullOrEmpty(st.SelectedOutbound) ? SelectedOutbound : st.SelectedOutbound;
         ResolvedOutbound = st.ResolvedOutbound ?? string.Empty;
+        if (!string.IsNullOrEmpty(SelectedOutbound))
+        {
+            ActiveMode = InferActiveModeForOutbound(SelectedOutbound);
+        }
         ShieldsLevel = string.IsNullOrEmpty(st.ShieldsLevel) ? ShieldsLevel : st.ShieldsLevel;
         UptimeDisplay = Formatters.FormatUptime(st.UptimeSec);
         if (!string.IsNullOrEmpty(st.MixedListen)) MixedListenDisplay = st.MixedListen;

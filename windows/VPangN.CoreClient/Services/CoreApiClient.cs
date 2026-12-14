@@ -276,6 +276,9 @@ public sealed class CoreApiClient : IDisposable
     public Task<NetworkRecoveryEventDto> ResetNetworkAsync(CancellationToken ct = default)
         => SendAsync<NetworkRecoveryEventDto>(HttpMethod.Post, "api/v1/system/reset-network", null, ct);
 
+    public Task<ClearCacheResponse> ClearCacheAsync(CancellationToken ct = default)
+        => SendAsync<ClearCacheResponse>(HttpMethod.Post, "api/v1/system/clear-cache", new { }, ct);
+
     private async Task<T> SendAsync<T>(HttpMethod method, string relativeUrl, object? body, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(method, relativeUrl);

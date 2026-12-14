@@ -45,9 +45,7 @@ public sealed class CoreConnectionCoordinator : IAsyncDisposable
         bool allowUserModeFallback = true,
         CancellationToken ct = default)
     {
-        await DisconnectAsync().ConfigureAwait(false);
-
-        // Step 1: Fast probe elevated Windows Service Named Pipe
+        await DisconnectAsync(disconnectVpn: false).ConfigureAwait(false);
         if (await ProbeNamedPipeAsync(ct).ConfigureAwait(false))
         {
             ApiClient = CoreApiClient.CreateForNamedPipe(_pipeName, _pipeAuthToken);
@@ -93,12 +91,11 @@ public sealed class CoreConnectionCoordinator : IAsyncDisposable
         }
     }
 
-    public async Task DisconnectAsync()
+    public async Task DisconnectAsync(bool disconnectVpn = true)
     {
-        // When exiting a local user-mode core session (not the persistent elevated Windows Service),
-        // gracefully disconnect sing-box first so Windows System Proxy settings are cleanly restored
-        // before terminating the child process.
-        if (TransportMode == CoreTransportMode.LocalUserProcess && ApiClient is not null)
+        // Gracefully disconnect sing-box when disconnectVpn is true so WinTUN / Windows System Proxy
+        // are cleanly restored before terminating or detaching the core session.
+        if (disconnectVpn && ApiClient is not null)
         {
             try
             {
@@ -121,8 +118,7 @@ public sealed class CoreConnectionCoordinator : IAsyncDisposable
 
         if (_fallbackProcess is not null)
         {
-            _fallbackProcess.Stop();
-            _fallbackProcess.Dispose();
+            _fallbackProcess.Stop(disconnectVpn);
             _fallbackProcess = null;
         }
         TransportMode = CoreTransportMode.Disconnected;
@@ -131,6 +127,6 @@ public sealed class CoreConnectionCoordinator : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await DisconnectAsync().ConfigureAwait(false);
+        await DisconnectAsync(disconnectVpn: true).ConfigureAwait(false);
     }
 }

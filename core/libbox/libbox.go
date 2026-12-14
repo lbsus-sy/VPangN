@@ -359,6 +359,11 @@ func (c *VPangNCore) ResetNetworkJSON() (string, error) {
 	return c.dispatch(http.MethodPost, "/api/v1/system/reset-network", "")
 }
 
+// ClearCacheJSON stops the engine if needed, clears sing-box cache.db and stale .srs files, and resets logs.
+func (c *VPangNCore) ClearCacheJSON() (string, error) {
+	return c.dispatch(http.MethodPost, "/api/v1/system/clear-cache", "{}")
+}
+
 // UpdateDefaultInterface informs sing-box's Android interface monitor when ConnectivityManager switches networks.
 func (c *VPangNCore) UpdateDefaultInterface(interfaceName string, interfaceIndex int32) {
 	c.mu.RLock()

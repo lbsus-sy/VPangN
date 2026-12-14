@@ -29,17 +29,17 @@ func TestShieldsTiersAndRuleGeneration(t *testing.T) {
 		t.Fatalf("expected 0 active lists for off, got %d", len(got))
 	}
 
-	// 2. Standard -> AdGuard DNS + OISD Small (2 lists)
+	// 2. Standard -> AdGuard DNS + OISD Small + HaGeZi Multi PRO (3 lists)
 	cfg.Shields.Level = schema.ShieldsStandard
 	stdSets, err := mgr.EnsureCompiledRuleSets(&cfg.Shields)
 	if err != nil {
 		t.Fatalf("EnsureCompiledRuleSets standard failed: %v", err)
 	}
-	if len(stdSets) != 2 {
-		t.Fatalf("expected 2 standard rule sets, got %d", len(stdSets))
+	if len(stdSets) != 3 {
+		t.Fatalf("expected 3 standard rule sets, got %d", len(stdSets))
 	}
 
-	// 3. Aggressive -> all 4 lists + custom blocklist
+	// 3. Aggressive -> all 5 lists + custom blocklist
 	cfg.Shields.Level = schema.ShieldsAggressive
 	cfg.Shields.BlocklistDomains = []string{"ad.test.vpangn.local"}
 	cfg.Shields.AllowlistDomains = []string{"safe.doubleclick.net"}
@@ -47,8 +47,8 @@ func TestShieldsTiersAndRuleGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnsureCompiledRuleSets aggressive failed: %v", err)
 	}
-	if len(aggSets) != 5 {
-		t.Fatalf("expected 5 aggressive+custom rule sets, got %d", len(aggSets))
+	if len(aggSets) != 6 {
+		t.Fatalf("expected 6 aggressive+custom rule sets, got %d", len(aggSets))
 	}
 
 	// Verify offline MatchDomain respects allowlist and catches ads
@@ -64,8 +64,8 @@ func TestShieldsTiersAndRuleGeneration(t *testing.T) {
 
 	// Verify sing-box rule generation includes DNS reject + QUIC + UDP/443 + general route reject
 	ruleSets, dnsRules, routeRules := BuildSingBoxRules(&cfg.Shields, aggSets, BlockOutboundTag, schema.TagProxySelect)
-	if len(ruleSets) != 5 {
-		t.Fatalf("expected 5 sing-box rule sets, got %d", len(ruleSets))
+	if len(ruleSets) != 6 {
+		t.Fatalf("expected 6 sing-box rule sets, got %d", len(ruleSets))
 	}
 	if len(dnsRules) != 1 || dnsRules[0].LogicalOptions.Action != C.RuleActionTypeReject {
 		t.Fatalf("expected logical DNS reject rule when allowlist is set, got %+v", dnsRules)

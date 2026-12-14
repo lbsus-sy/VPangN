@@ -71,6 +71,7 @@ public sealed class MetaConfig
     [JsonPropertyName("routing_mode")] public string RoutingMode { get; set; } = VPangNConstants.RoutingModeRule;
     [JsonPropertyName("selected_group")] public string SelectedGroup { get; set; } = VPangNConstants.TagProxySelect;
     [JsonPropertyName("selected_node_id")] public string? SelectedNodeId { get; set; }
+    [JsonPropertyName("disconnect_on_exit")] public bool? DisconnectOnExit { get; set; } = true;
     [JsonPropertyName("updated_at")] public string UpdatedAt { get; set; } = string.Empty;
 }
 

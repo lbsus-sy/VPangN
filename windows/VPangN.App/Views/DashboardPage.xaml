@@ -4,8 +4,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:VPangN.App.Controls">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Padding="28,16,28,24" Spacing="16" MaxWidth="1180">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Padding="24,16,24,24" Spacing="16" HorizontalAlignment="Stretch">
 
             <!-- Top 2-Column Hero Layout -->
             <Grid ColumnSpacing="20">
@@ -14,7 +14,7 @@
                     <ColumnDefinition Width="1.22*" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Left: Hero One-Click Connect Card (Hiddify-inspired Live Speed & Real Delay) -->
+                <!-- Left: Hero One-Click Connect Card (Live Speed & Real Delay) -->
                 <Border Grid.Column="0" Style="{StaticResource VpGlassCardStyle}">
                     <StackPanel Spacing="12" HorizontalAlignment="Stretch">
                         <Grid ColumnSpacing="8">
@@ -62,7 +62,7 @@
                                 MaxWidth="360" />
                         </StackPanel>
 
-                        <!-- Hiddify-style Live Speed + Real Delay Bar (Manual Refresh + 60s Auto-Refresh) -->
+                        <!-- Live Speed + Real Delay Bar (Manual Refresh + 60s Auto-Refresh) -->
                         <Border Background="{ThemeResource VpSubtleSurface}" CornerRadius="14" Padding="14,10" BorderBrush="{ThemeResource VpCardBorder}" BorderThickness="1">
                             <StackPanel Spacing="8">
                                 <Grid ColumnSpacing="12">
@@ -250,7 +250,7 @@
                 </Grid>
             </Border>
 
-            <!-- Bottom: Clean Hiddify-Style Profile Selector (Never dumps 50 individual nodes!) -->
+            <!-- Bottom: Clean Profile Selector (Subscription auto-fastest + Built-in WARP + Direct) -->
             <Border Style="{StaticResource VpGlassCardStyle}">
                 <StackPanel Spacing="12">
                     <Grid ColumnSpacing="12">
@@ -260,7 +260,7 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                             <FontIcon Glyph="&#xE945;" FontSize="16" Foreground="#0EA5E9" />
-                            <TextBlock Text="設定檔與熱切換（Hiddify 風格）" Style="{StaticResource VpSectionHeaderStyle}" />
+                            <TextBlock Text="設定檔與毫秒熱切換" Style="{StaticResource VpSectionHeaderStyle}" />
                             <Border Style="{StaticResource VpPillBadgeStyle}">
                                 <TextBlock Text="零 TUN 重啟" FontSize="11" Foreground="#10B981" FontWeight="SemiBold" />
                             </Border>

@@ -1,5 +1,6 @@
 package io.vpangn.app.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -7,11 +8,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -29,9 +33,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.vpangn.app.R
 import io.vpangn.app.data.BidirectionalConfigState
 import io.vpangn.app.data.PerAppMode
 import io.vpangn.app.data.models.VPangNConstants
@@ -196,6 +204,53 @@ fun PerAppAndSettingsScreen(
                     }
                 }
 
+                // Exit Behavior & Cache Cleanup Card (v1.3.0 Parity with Windows)
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("連線穩定性與快取管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("退出應用程式時自動斷開 VPN", fontWeight = FontWeight.Medium)
+                                    Text(
+                                        "從多工列劃掉 App 時自動中斷 VPN，避免背景殘留或狀態不同步",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = configState.config.meta.disconnectOnExit,
+                                    onCheckedChange = { viewModel.setDisconnectOnExit(it) }
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("清除快取與修復連線異常", fontWeight = FontWeight.Medium)
+                                    Text(
+                                        "清除核心 cache.db 與 .srs 規則快取（不刪除節點與訂閱）",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                FilledTonalButton(
+                                    onClick = { viewModel.clearCache() },
+                                    enabled = !uiState.isBusy
+                                ) {
+                                    Text("清除快取")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Quick Settings Tile & Persistent Speed Notification Info
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
@@ -243,8 +298,16 @@ fun PerAppAndSettingsScreen(
                         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_vpangn_logo),
+                                    contentDescription = "VPangN 唯鵬鵬",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                )
                                 Text(VPangNConstants.PRODUCT_NAME, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                                 Surface(
                                     color = VPangNSemanticColors.ElectricBlue.copy(alpha = 0.18f),

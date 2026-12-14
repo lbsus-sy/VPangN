@@ -77,6 +77,7 @@ data class MetaConfig(
     @SerialName("routing_mode") val routingMode: String = VPangNConstants.ROUTING_MODE_RULE,
     @SerialName("selected_group") val selectedGroup: String = VPangNConstants.TAG_PROXY_SELECT,
     @SerialName("selected_node_id") val selectedNodeId: String = "",
+    @SerialName("disconnect_on_exit") val disconnectOnExit: Boolean = true,
     @SerialName("updated_at") val updatedAt: String = ""
 )
 
@@ -111,7 +112,7 @@ data class MixedInboundConfig(
 data class TunConfig(
     val enabled: Boolean = false,
     @SerialName("interface_name") val interfaceName: String = "vpangn-tun",
-    val mtu: Int = 1400,
+    val mtu: Int = 1280,
     @SerialName("inet4_address") val inet4Address: String = "172.19.0.1/30",
     @SerialName("inet6_address") val inet6Address: String = "fdfe:dcba:9876::1/126",
     val stack: String = "gvisor",
@@ -753,4 +754,13 @@ data class NetworkRecoveryEvent(
     val reason: String = "",
     @SerialName("reset_succeeded") val resetSucceeded: Boolean = false,
     val error: String = ""
+)
+
+@Serializable
+data class ClearCacheResponse(
+    val cleared: Boolean = false,
+    @SerialName("was_running") val wasRunning: Boolean = false,
+    @SerialName("freed_bytes") val freedBytes: Long = 0,
+    @SerialName("removed_files") val removedFiles: Int = 0,
+    val status: EngineStatus = EngineStatus()
 )

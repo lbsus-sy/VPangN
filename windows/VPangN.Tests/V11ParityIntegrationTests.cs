@@ -68,7 +68,8 @@ public sealed class V11ParityIntegrationTests
             try
             {
                 Assert.True(vm.IsCoreReady);
-                Assert.Contains("1.2.0", vm.CoreVersion);
+                Assert.Contains("1.3.0", vm.CoreVersion);
+                Assert.True(vm.DisconnectOnExit);
 
                 // 0. Active Delay API returns clean structured response when disconnected
                 var delay = await api.GetActiveDelayAsync();
@@ -99,6 +100,29 @@ public sealed class V11ParityIntegrationTests
                 Assert.Equal(VPangNConstants.RoutingModeGlobal, vm.RoutingMode);
                 await vm.SetRoutingModeAsync(VPangNConstants.RoutingModeRule);
                 Assert.Equal(VPangNConstants.RoutingModeRule, vm.RoutingMode);
+
+                // 3b. Connection Mode buttons actually switch proxy-select outbound (v1.3.0 Bug 2 regression)
+                await vm.SetModeAsync(VPangNConstants.ModeCustom);
+                Assert.Equal(VPangNConstants.ModeCustom, vm.ActiveMode);
+                Assert.Equal(subRes.Subscription.AutoGroupTag, vm.SelectedOutbound);
+
+                await vm.SetModeAsync(VPangNConstants.ModeChainWarp);
+                Assert.Equal(VPangNConstants.ModeChainWarp, vm.ActiveMode);
+                Assert.True(vm.WarpChainEnabled);
+                Assert.Equal(VPangNConstants.TagWarpChain, vm.SelectedOutbound);
+
+                await vm.SetModeAsync(VPangNConstants.ModeWarp);
+                Assert.Equal(VPangNConstants.ModeWarp, vm.ActiveMode);
+                Assert.False(vm.WarpChainEnabled);
+                Assert.Equal(VPangNConstants.TagWarpBuiltin, vm.SelectedOutbound);
+
+                // 3c. DisconnectOnExit preference & ClearCache endpoint (v1.3.0 Bugs 10 & 11)
+                await vm.SetDisconnectOnExitAsync(false);
+                Assert.False(vm.DisconnectOnExit);
+                await vm.SetDisconnectOnExitAsync(true);
+                Assert.True(vm.DisconnectOnExit);
+                await vm.ClearCacheAsync();
+                Assert.True(string.IsNullOrEmpty(vm.LastError), $"ClearCache failed: {vm.LastError}");
 
                 // 4. Logs & Connections diagnostic APIs
                 await vm.RefreshLogsAsync();

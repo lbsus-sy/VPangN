@@ -4,8 +4,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     SizeChanged="OnPageSizeChanged">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Padding="28,20,28,28" Spacing="16" MaxWidth="1180">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Padding="24,18,24,24" Spacing="16" HorizontalAlignment="Stretch">
 
             <!-- Header & Import Actions (2-Column Grid prevents ANY narrow-window text overlap) -->
             <Grid ColumnSpacing="16">
@@ -17,7 +17,7 @@
                 <StackPanel Grid.Column="0" Spacing="3">
                     <TextBlock Text="代理節點與訂閱 (Proxies)" FontSize="24" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
                     <TextBlock
-                        Text="Hiddify 風格雙欄節點卡 · 點擊卡片即可毫秒級不斷流熱切換，支援訂閱分組、TCPing、真連接延遲與下載測速"
+                        Text="雙欄節點卡 · 點擊卡片即可毫秒級不斷流熱切換，支援訂閱分組、TCPing、真連接延遲與下載測速"
                         Style="{StaticResource VpCaptionMutedStyle}"
                         TextWrapping="Wrap" />
                 </StackPanel>
@@ -62,7 +62,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- Subscription Profile Tabs (Hiddify Grouping) -->
+            <!-- Subscription Profile Tabs -->
             <StackPanel Spacing="10">
                 <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="SubscriptionTabsPanel" Orientation="Horizontal" Spacing="8" Padding="0,0,0,4" />
@@ -159,7 +159,7 @@
             <!-- Testing Progress Indicator -->
             <ProgressBar x:Name="TestingProgressBar" IsIndeterminate="True" Visibility="Collapsed" />
 
-            <!-- Hiddify-style 2-Column Compact Proxy Grid -->
+            <!-- 2-Column Compact Proxy Grid -->
             <StackPanel x:Name="NodesListPanel" Spacing="10" />
 
             <!-- Empty State Hint -->

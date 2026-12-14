@@ -3,6 +3,7 @@ package io.vpangn.app.data
 import io.vpangn.app.data.models.ActiveConnectionInfoDto
 import io.vpangn.app.data.models.ActiveDelayResult
 import io.vpangn.app.data.models.BlockedEvent
+import io.vpangn.app.data.models.ClearCacheResponse
 import io.vpangn.app.data.models.ConnectionsResponse
 import io.vpangn.app.data.models.ConvertQxResponse
 import io.vpangn.app.data.models.DeleteSubscriptionResponse
@@ -95,6 +96,7 @@ interface CoreBridgeInterface {
     suspend fun testRuleMatch(input: String): RuleMatchResult
     suspend fun setTun(enabled: Boolean, strictRoute: Boolean, preventDnsLeak: Boolean): EngineStatus
     suspend fun resetNetwork(): NetworkRecoveryEvent
+    suspend fun clearCache(): ClearCacheResponse
     fun updateDefaultInterface(interfaceName: String, interfaceIndex: Int)
     fun shutdown()
 }
@@ -311,6 +313,10 @@ class LibboxCoreBridge(
 
     override suspend fun resetNetwork(): NetworkRecoveryEvent = withContext(Dispatchers.IO) {
         json.decodeFromString(NetworkRecoveryEvent.serializer(), core.resetNetworkJSON())
+    }
+
+    override suspend fun clearCache(): ClearCacheResponse = withContext(Dispatchers.IO) {
+        json.decodeFromString(ClearCacheResponse.serializer(), core.clearCacheJSON())
     }
 
     override fun updateDefaultInterface(interfaceName: String, interfaceIndex: Int) {

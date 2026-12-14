@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -589,9 +592,9 @@ func (s *Server) handleUpdateShields(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 75*time.Second)
 	defer cancel()
-	summary := s.shieldMgr.UpdateAllActiveLists(ctx, &shieldsCopy)
+	summary := s.shieldMgr.UpdateAllActiveListsWithClient(ctx, &shieldsCopy, s.proxyFallbackHTTPClient())
 
 	s.mu.Lock()
 	s.cfg.Shields.Lists = shieldsCopy.Lists
@@ -610,10 +613,100 @@ func (s *Server) handleUpdateShields(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, summary)
 }
 
-// migrateLoadedConfig upgrades legacy v1.0 / v1.1 persisted configs automatically on startup:
+// ShouldDisconnectOnExit reports whether UI exit/crash should stop the proxy core & restore system proxy.
+func (s *Server) ShouldDisconnectOnExit() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.cfg == nil {
+		return true
+	}
+	return s.cfg.Meta.ShouldDisconnectOnExit()
+}
+
+func (s *Server) proxyFallbackHTTPClient() *http.Client {
+	st := s.engine.Status()
+	if !st.Running || strings.TrimSpace(st.MixedListen) == "" {
+		return nil
+	}
+	u, err := url.Parse("http://" + st.MixedListen)
+	if err != nil {
+		return nil
+	}
+	return &http.Client{
+		Timeout: 45 * time.Second,
+		Transport: &http.Transport{
+			Proxy: http.ProxyURL(u),
+		},
+	}
+}
+
+func (s *Server) handleClearCache(w http.ResponseWriter, r *http.Request) {
+	wasRunning := s.engine.Status().Running
+	if wasRunning {
+		_ = s.engine.Stop()
+	}
+
+	var freedBytes int64
+	removedFiles := 0
+	removeFile := func(p string) {
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			sz := info.Size()
+			if os.Remove(p) == nil {
+				freedBytes += sz
+				removedFiles++
+			}
+		}
+	}
+
+	// Remove sing-box bbolt cache files (main + any per-PID fallback caches)
+	if matches, err := filepath.Glob(filepath.Join(s.dataDir, "cache*.db*")); err == nil {
+		for _, m := range matches {
+			removeFile(m)
+		}
+	}
+	// Remove compiled Shields .srs caches & seed marker so fresh rules recompile cleanly
+	if s.shieldMgr != nil && s.shieldMgr.DataDir != "" {
+		removeFile(filepath.Join(s.shieldMgr.DataDir, "seed_version.txt"))
+		if matches, err := filepath.Glob(filepath.Join(s.shieldMgr.DataDir, "*.srs")); err == nil {
+			for _, m := range matches {
+				removeFile(m)
+			}
+		}
+	}
+
+	// Reset cached rule counts & ETags so next Shields sync fetches cleanly
+	s.mu.Lock()
+	for i := range s.cfg.Shields.Lists {
+		s.cfg.Shields.Lists[i].RuleCount = 0
+		s.cfg.Shields.Lists[i].ETag = ""
+		s.cfg.Shields.Lists[i].LastUpdated = ""
+		s.cfg.Shields.Lists[i].LocalSRSPath = ""
+	}
+	s.cfg.Touch()
+	_ = saveConfigFile(s.configPath, s.cfg)
+	s.mu.Unlock()
+
+	if lb := s.engine.LogBuffer(); lb != nil {
+		lb.Clear()
+		lb.Append("info", "core", fmt.Sprintf("已清除快取（釋放 %d bytes，移除 %d 個快取檔）", freedBytes, removedFiles))
+	}
+
+	st := s.engine.Status()
+	s.broadcast(WSEvent{Type: "status", Data: st})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"cleared":       true,
+		"was_running":   wasRunning,
+		"freed_bytes":   freedBytes,
+		"removed_files": removedFiles,
+		"status":        st,
+	})
+}
+
+// migrateLoadedConfig upgrades legacy v1.0 / v1.1 / v1.2 persisted configs automatically on startup:
 //  1. Fixes legacy dns-local UDP 1.1.1.1 -> OS local resolver
 //  2. Resets stale pre-v1.1 fake TCP-443 WARP endpoints (e.g. 188.114.96.205 · 3ms) to Cloudflare official endpoint
 //  3. Auto-heals saved WebSocket / HTTPUpgrade nodes (?ed=2048, bracketed Host, Host <-> SNI, http/1.1 ALPN)
+//  4. Tunes TUN MTU 1400 -> 1280 for WARP PMTU stability & upgrades Shields lists with HaGeZi Multi PRO / PRO++
 func migrateLoadedConfig(cfg *schema.VPangNConfig) bool {
 	if cfg == nil {
 		return false
@@ -641,7 +734,7 @@ func migrateLoadedConfig(cfg *schema.VPangNConfig) bool {
 		changed = true
 	}
 
-	// 3. Auto-heal saved WebSocket / HTTPUpgrade nodes for Cloudflare / Railway / Hiddify parity
+	// 3. Auto-heal saved WebSocket / HTTPUpgrade nodes
 	for i := range cfg.Nodes {
 		beforeHost := cfg.Nodes[i].Transport.Host
 		beforePath := cfg.Nodes[i].Transport.Path
@@ -660,6 +753,41 @@ func migrateLoadedConfig(cfg *schema.VPangNConfig) bool {
 			cfg.Nodes[i].TLS.ServerName != beforeSNI {
 			changed = true
 		}
+	}
+
+	// 4. Clamp legacy TUN MTU 1400 -> 1280 to prevent WARP PMTU fragmentation hangs
+	if cfg.Warp.Enabled && cfg.Engine.TUN.MTU == 1400 {
+		cfg.Engine.TUN.MTU = 1280
+		changed = true
+	}
+
+	// 5. Ensure Brave-grade HaGeZi Multi PRO & PRO++ lists exist in Shields config
+	hasHaGeZiPro := false
+	for i := range cfg.Shields.Lists {
+		if cfg.Shields.Lists[i].Tag == "shields-hagezi-pro" {
+			hasHaGeZiPro = true
+		}
+		if cfg.Shields.Lists[i].Tag == "shields-easylist" && strings.Contains(cfg.Shields.Lists[i].URL, "easylist.to") {
+			cfg.Shields.Lists[i].Name = "HaGeZi PRO++ & EasyPrivacy"
+			cfg.Shields.Lists[i].URL = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.plus.txt"
+			cfg.Shields.Lists[i].Format = "adguard"
+			cfg.Shields.Lists[i].ETag = ""
+			cfg.Shields.Lists[i].RuleCount = 0
+			changed = true
+		}
+	}
+	if !hasHaGeZiPro && len(cfg.Shields.Lists) > 0 {
+		cfg.Shields.Lists = append(cfg.Shields.Lists, schema.ShieldListConfig{
+			ID:                  "shield-hagezi-pro",
+			Tag:                 "shields-hagezi-pro",
+			Name:                "HaGeZi Multi PRO",
+			Tier:                schema.ShieldsStandard,
+			URL:                 "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt",
+			Format:              "adguard",
+			Enabled:             true,
+			UpdateIntervalHours: 24,
+		})
+		changed = true
 	}
 
 	return changed
