@@ -33,7 +33,15 @@ func ExportNodeURI(n *schema.NodeConfig) (string, error) {
 			q.Set("type", n.Transport.Type)
 		}
 		if n.Transport.Path != "" {
-			q.Set("path", n.Transport.Path)
+			exportPath := n.Transport.Path
+			if n.Transport.Type == schema.TransportWS && n.Transport.MaxEarlyData > 0 && !strings.Contains(exportPath, "ed=") {
+				sep := "?"
+				if strings.Contains(exportPath, "?") {
+					sep = "&"
+				}
+				exportPath = fmt.Sprintf("%s%sed=%d", exportPath, sep, n.Transport.MaxEarlyData)
+			}
+			q.Set("path", exportPath)
 		}
 		if n.Transport.Host != "" {
 			q.Set("host", n.Transport.Host)
@@ -76,7 +84,15 @@ func ExportNodeURI(n *schema.NodeConfig) (string, error) {
 			q.Set("type", n.Transport.Type)
 		}
 		if n.Transport.Path != "" {
-			q.Set("path", n.Transport.Path)
+			exportPath := n.Transport.Path
+			if n.Transport.Type == schema.TransportWS && n.Transport.MaxEarlyData > 0 && !strings.Contains(exportPath, "ed=") {
+				sep := "?"
+				if strings.Contains(exportPath, "?") {
+					sep = "&"
+				}
+				exportPath = fmt.Sprintf("%s%sed=%d", exportPath, sep, n.Transport.MaxEarlyData)
+			}
+			q.Set("path", exportPath)
 		}
 		if n.Transport.Host != "" {
 			q.Set("host", n.Transport.Host)

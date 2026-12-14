@@ -71,7 +71,18 @@
 
                 <Border Grid.Column="0" Style="{StaticResource VpGlassCardStyle}">
                     <StackPanel Spacing="12">
-                        <TextBlock Text="內建規則集 (.srs)" Style="{StaticResource VpSectionHeaderStyle}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="內建規則集 (.srs)" Style="{StaticResource VpSectionHeaderStyle}" />
+                                <TextBlock x:Name="TotalRulesHintText" Text="支援 AdGuard DNS / OISD 自動同步" Style="{StaticResource VpCaptionMutedStyle}" />
+                            </StackPanel>
+                            <Button x:Name="BtnUpdateShields" Grid.Column="1" Content="🔄 立即更新規則庫" CornerRadius="10" VerticalAlignment="Center" Click="OnUpdateShieldsClick" />
+                        </Grid>
+                        <ProgressBar x:Name="ShieldsUpdateBar" IsIndeterminate="True" Visibility="Collapsed" />
                         <StackPanel x:Name="RuleListsPanel" Spacing="8" />
                     </StackPanel>
                 </Border>

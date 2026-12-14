@@ -7,13 +7,13 @@
 
 ## 核心亮點
 
-- **極簡上手、一鍵 WARP 秒連**：內建開箱即用的 **Cloudflare WARP**（首次啟動自動註冊 WireGuard 金鑰、DPAPI / AES-256-GCM 加密儲存、**真實 WireGuard 實連測速驗證 `warp=on`**），Windows 一般權限即自動以標準 WinINet 格式（`127.0.0.1:20808`）設定系統代理，並內建一鍵 **「檢測出口 IP / WARP 狀態」**。
-- **Hiddify / v2rayN 風格訂閱分組與自動最快節點**：支援 **Base64 / URI / Clash YAML / sing-box JSON** 訂閱解析與 `Subscription-Userinfo` 剩餘流量／到期日顯示；每個訂閱自動建立獨立 `urltest` 最快節點群組（一鍵連訂閱最快節點 + 斷線容災），亦可隨時點擊任一單節點毫秒不斷流熱切換。
-- **v2rayN 全套節點測速與管理工具**：支援 **TCPing**、**真連接延遲（sing-box Real Delay / URLTest，完整支援 Hysteria2 / TUIC / WireGuard / REALITY）**、**真實下載測速（MB/s）**、按延遲／速度排序、一鍵去重、移除無效逾時節點，以及 **分享連結與 QR 碼生成**。
+- **極簡上手、一鍵 WARP 秒連與 Hiddify 風格即時狀態**：內建開箱即用的 **Cloudflare WARP**（自動註冊 WireGuard 金鑰、DPAPI / AES-256-GCM 加密儲存、**真實 WireGuard 實連測速驗證 `warp=on`**），主頁連線後直接顯示 **即時上下行速率 + 真連接延遲（支援手動刷新 + 每 60 秒自動刷新）**，Windows 一般權限即自動以標準 WinINet 格式（`127.0.0.1:20808`）設定系統代理，並內建一鍵 **「檢測出口 IP / WARP 狀態」**。
+- **Hiddify 風格極簡設定檔切換與雙欄節點卡**：主頁僅呈現清爽的頂層設定檔卡片（WARP / 各訂閱自動最快 / 手動節點 / 直連），絕不堆疊爆出一整排節點；點進「代理節點」呈現 **Hiddify 風格雙欄節點網格**，支援 **Base64 / URI / Clash YAML / sing-box JSON** 訂閱與完整相容 **Cloudflare CDN / Railway VLESS+WS (`?ed=2048` / SNI↔Host / `http/1.1` ALPN)**，點擊任一卡片即可毫秒不斷流熱切換。
+- **v2rayN 全套節點測速與管理工具**：支援 **TCPing**、**真連接延遲（sing-box Real Delay / URLTest，完整支援 VLESS+WS / Hysteria2 / TUIC / WireGuard / REALITY）**、**真實下載測速（MB/s）**、按延遲／速度排序、一鍵去重、移除無效逾時節點，以及 **分享連結與 QR 碼生成**。
 - **路由模式與即時診斷日誌**：雙端同步支援 **規則分流 / 全域代理 / 直連模式** 快速切換、即時 `sing-box` 核心日誌（篩選／複製／清空）與活躍連線流量監控。
 - **超順暢毫秒不斷流熱切換**：透過 `sing-box` Selector / URLTest 策略組熱切換節點，**絕不重啟 TUN 網卡**；支援一鍵開關 **「自訂節點 + WARP 落地（Chain/Detour）」**。
 - **Quantumult X 風格分流引擎**：內建規則轉換器，將 Quantumult X 規則編譯為低記憶體佔用的 `.srs` 規則集，內建五大視覺化策略組卡片。
-- **VPangN Shields（Brave 風格系統級去廣告）**：提供 **關閉 / 標準護盾 / 強力護盾** 三段切換，在 DNS 與 Route 層阻斷廣告域名與 `UDP/443 (QUIC)` 繞過，即時推送「今日已攔截廣告數」與「預估節省流量」。
+- **VPangN Shields（真系統級去廣告護盾）**：內建 **300+ 核心離線去廣告種子** + **自動背景／手動同步完整 AdGuard DNS Filter (~55,000 條) 與 OISD (~50,000+ 條) `.srs` 規則庫**，提供 **關閉 / 標準護盾 / 強力護盾** 三段切換，在 DNS 與 Route 層阻斷廣告域名與 `UDP/443 (QUIC)` 繞過，即時推送「今日已攔截廣告數」與「預估節省流量」。
 - **三層雙向即時同步視覺編輯器**：節點表單、拖曳分流畫布（含規則命中測試）與 JSON Schema 原始碼雙向即時同步。
 - **雙端純原生現代化質感（100% 功能對齊）**：
   - **Windows（WinUI 3 / Fluent 2）**：Mica 雲母磨砂材質、**點擊關閉縮小至系統匣不斷線**、開機自啟、系統匣完整快速切換（路由模式／系統代理／WinTUN／訂閱節點／護盾）、背景提權服務（`VPangNCoreService` + 零 TCP Named Pipe + 內嵌 WinTUN + DNS 零洩漏 + 斷網休眠自動重連）。
@@ -65,19 +65,19 @@ VPangN/
 ## 快速使用指南（下載即用）
 
 前往本倉庫右側 **Releases**，依平台分別下載最新獨立發行檔（Windows `.zip` 與 Android `.apk` 已完全分離）：
-- **Windows 10 / 11 (x64)**：`VPangN-v1.1.0-windows-x64.zip`（免安裝綠色版，內含全部執行依賴）
-- **Android 8.0+ (arm64-v8a / x86_64)**：`VPangN-v1.1.0-android.apk`（手機直接安裝）
+- **Windows 10 / 11 (x64)**：`VPangN-v1.2.0-windows-x64.zip`（免安裝綠色版，內含全部執行依賴）
+- **Android 8.0+ (arm64-v8a / x86_64)**：`VPangN-v1.2.0-android.apk`（手機直接安裝）
 
 ### Windows 10 / 11（x64）
-1. 完整解壓縮 `VPangN-v1.1.0-windows-x64.zip`，雙擊 **`VPangN.App.exe`**。
-2. **新手一鍵秒連**：點擊首頁中央按鈕，自動註冊 Cloudflare WARP 並以標準 WinINet 格式設定 Windows 系統代理（`127.0.0.1:20808`），點擊首頁 **「檢測出口 / WARP」** 可即時確認 `warp=on`。
-3. **訂閱分組與全套測速**：前往 **「訂閱與節點庫」** 匯入訂閱（自動支援 Base64 / URI / Clash YAML / sing-box JSON），自動建立訂閱專屬最快節點群組並顯示剩餘流量／到期日；支援 **TCPing、真連接延遲、真實下載測速 (MB/s)、排序、去重、清除無效節點與 QR 碼分享**。
+1. 完整解壓縮 `VPangN-v1.2.0-windows-x64.zip`，雙擊 **`VPangN.App.exe`**。
+2. **新手一鍵秒連與即時延遲**：點擊首頁中央按鈕，自動註冊 Cloudflare WARP 並以標準 WinINet 格式設定 Windows 系統代理（`127.0.0.1:20808`）；連線後首頁直接顯示即時上下行速率與 **真連接延遲（支援手動刷新 + 每 60 秒自動刷新）**。
+3. **Hiddify 風格訂閱與節點網格**：前往 **「代理節點與訂閱」** 匯入訂閱（自動支援 Base64 / URI / Clash YAML / sing-box JSON，完整相容 Cloudflare CDN / Railway VLESS+WS `?ed=2048` 節點），支援 **TCPing、真連接延遲、真實下載測速 (MB/s)、排序、去重、清除無效節點與 QR 碼分享**。
 4. **系統匣常駐與安全退出**：按關閉鍵（X）會縮小至右下角系統匣不斷線；右鍵系統匣可切換路由模式／系統代理／WinTUN／訂閱節點／護盾，點擊 **「退出 VPangN（唯鵬鵬）」** 才完全退出並自動還原系統代理。
 5. **開啟 WinTUN 全域通道（進階推薦）**：於 **「設定與關於」** 點擊 **「安裝並啟動背景服務 (UAC)」**，即可透過零 TCP Named Pipe 一鍵開啟 WinTUN 全域接管與 DNS 防洩漏。
 
 ### Android 8.0+（arm64-v8a / x86_64）
-1. 直接下載 **`VPangN-v1.1.0-android.apk`** 安裝至手機（或透過 `adb install VPangN-v1.1.0-android.apk`）。
-2. 開啟 **VPangN（唯鵬鵬）**，點擊中央呼吸光環並同意 Android VPN 權限，即可一鍵開啟內建 WARP 與系統級去廣告，並享有與 Windows 端 **100% 一致** 的訂閱分組、自動最快節點、TCPing／真連接延遲／真實下載測速、QR 碼分享、路由模式切換、出口 IP 檢測與即時日誌／連線診斷（右上角終端機圖示）。
+1. 直接下載 **`VPangN-v1.2.0-android.apk`** 安裝至手機（或透過 `adb install VPangN-v1.2.0-android.apk`）。
+2. 開啟 **VPangN（唯鵬鵬）**，點擊中央呼吸光環並同意 Android VPN 權限，即可一鍵開啟內建 WARP 與系統級去廣告，並享有與 Windows 端 **100% 一致** 的 Hiddify 風格設定檔與雙欄節點網格、主頁即時速率 + 真連接延遲（手動刷新 + 每 60 秒自動刷新）、TCPing／真連接延遲／下載測速、QR 碼分享、路由模式切換、出口 IP 檢測與即時日誌／連線診斷。
 3. **Android 專屬功能**：分應用代理（全部／黑名單／白名單，自動排除自身防迴圈）、Quick Settings 快速磁貼、常駐通知欄即時速率與動態取色。
 
 ---
@@ -132,10 +132,10 @@ cd android
 
 ### 5. 一鍵打包分離式 Release（獨立 Windows ZIP + 獨立 Android APK）
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\build_release.ps1 -Version v1.1.0
+powershell -ExecutionPolicy Bypass -File .\scripts\build_release.ps1 -Version v1.2.0
 # 產出：
-#   dist\VPangN-v1.1.0-windows-x64.zip
-#   dist\VPangN-v1.1.0-android.apk
+#   dist\VPangN-v1.2.0-windows-x64.zip
+#   dist\VPangN-v1.2.0-android.apk
 ```
 
 ---

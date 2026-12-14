@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	C "github.com/sagernet/sing-box/constant"
@@ -42,64 +43,24 @@ type Manager struct {
 func NewManager(dataDir string) *Manager {
 	return &Manager{
 		DataDir:    filepath.Join(dataDir, "shields"),
-		HTTPClient: &http.Client{Timeout: 30 * time.Second},
+		HTTPClient: &http.Client{Timeout: 45 * time.Second},
 	}
 }
 
-// Built-in lightweight seed lists so Shields works immediately offline or before remote refresh.
-var builtInSeedRules = map[string]string{
-	"shields-adguard-dns": `
-! VPangN Built-in Seed: AdGuard DNS Core
-||doubleclick.net^
-||googlesyndication.com^
-||googleadservices.com^
-||adservice.google.com^
-||pagead2.googlesyndication.com^
-||adnxs.com^
-||adsrvr.org^
-||taboola.com^
-||outbrain.com^
-||criteo.com^
-||pubmatic.com^
-||rubiconproject.com^
-||openx.net^
-||amazon-adsystem.com^
-`,
-	"shields-oisd-small": `
-! VPangN Built-in Seed: OISD Small Trackers & Telemetry
-*.scorecardresearch.com
-*.app-measurement.com
-*.appsflyer.com
-*.adjust.com
-*.branch.io
-*.pangle-global.com
-*.applovin.com
-*.unityads.unity3d.com
-*.vungle.com
-*.adcolony.com
-`,
-	"shields-oisd-big": `
-! VPangN Built-in Seed: OISD Big Aggressive Telemetry
-*.mixpanel.com
-*.amplitude.com
-*.segment.io
-*.hotjar.com
-*.fullstory.com
-*.events.data.microsoft.com
-*.telemetry.microsoft.com
-*.analytics.tiktok.com
-*.log-va.tiktokv.com
-`,
-	"shields-easylist": `
-! VPangN Built-in Seed: EasyList & EasyPrivacy
-||adform.net^
-||adroll.com^
-||casalemedia.com^
-||moatads.com^
-||quantserve.com^
-||serving-sys.com^
-||zedo.com^
-`,
+// ShieldsListUpdateResult reports the outcome of updating a single remote Shields rule list.
+type ShieldsListUpdateResult struct {
+	Tag       string `json:"tag"`
+	Name      string `json:"name"`
+	Updated   bool   `json:"updated"`
+	RuleCount int    `json:"rule_count"`
+	Error     string `json:"error,omitempty"`
+}
+
+// ShieldsUpdateSummary aggregates results from updating all active Shields remote lists.
+type ShieldsUpdateSummary struct {
+	UpdatedCount int                       `json:"updated_count"`
+	TotalRules   int                       `json:"total_rules"`
+	Lists        []ShieldsListUpdateResult `json:"lists"`
 }
 
 // ActiveLists returns the enabled ShieldListConfig entries matching the configured protection tier.
@@ -125,7 +86,8 @@ func ActiveLists(cfg *schema.ShieldsConfig) []schema.ShieldListConfig {
 }
 
 // EnsureCompiledRuleSets verifies that every active Shields list has a valid binary .srs file on disk.
-// Missing lists are compiled immediately from built-in seed rules so startup never blocks on network.
+// Missing or outdated legacy seed lists are compiled immediately from built-in comprehensive seed rules
+// so startup never blocks on network while delivering strong out-of-the-box blocking.
 func (m *Manager) EnsureCompiledRuleSets(cfg *schema.ShieldsConfig) ([]CompiledShieldSet, error) {
 	if cfg == nil || cfg.Level == schema.ShieldsOff {
 		return nil, nil
@@ -133,6 +95,10 @@ func (m *Manager) EnsureCompiledRuleSets(cfg *schema.ShieldsConfig) ([]CompiledS
 	if err := os.MkdirAll(m.DataDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create shields dir: %w", err)
 	}
+
+	versionFile := filepath.Join(m.DataDir, "seed_version.txt")
+	existingVer, _ := os.ReadFile(versionFile)
+	seedUpgraded := strings.TrimSpace(string(existingVer)) != CurrentSeedVersion
 
 	active := ActiveLists(cfg)
 	compiled := make([]CompiledShieldSet, 0, len(active)+1)
@@ -143,16 +109,23 @@ func (m *Manager) EnsureCompiledRuleSets(cfg *schema.ShieldsConfig) ([]CompiledS
 			srsPath = filepath.Join(m.DataDir, sanitizeTag(list.Tag)+".srs")
 		}
 		ruleCount := list.RuleCount
-		if _, err := os.Stat(srsPath); err != nil {
+		info, statErr := os.Stat(srsPath)
+		// Rebuild if missing OR if legacy v1 tiny seed (< 16 KiB) needs upgrading to v2 comprehensive seed.
+		// Never overwrite large remote-downloaded lists (>= 16 KiB).
+		needsSeed := statErr != nil || (seedUpgraded && info.Size() < 16*1024)
+		if needsSeed {
 			seedText, ok := builtInSeedRules[list.Tag]
 			if !ok {
-				continue
+				if statErr != nil {
+					continue
+				}
+			} else {
+				parsed := parser.ParseAdBlockRules(seedText)
+				if err := parser.CompileToSRSFile(parsed, srsPath); err != nil {
+					return nil, fmt.Errorf("compile seed srs %s: %w", list.Tag, err)
+				}
+				ruleCount = parsed.TotalCount
 			}
-			parsed := parser.ParseAdBlockRules(seedText)
-			if err := parser.CompileToSRSFile(parsed, srsPath); err != nil {
-				return nil, fmt.Errorf("compile seed srs %s: %w", list.Tag, err)
-			}
-			ruleCount = parsed.TotalCount
 		}
 		compiled = append(compiled, CompiledShieldSet{
 			Tag:       list.Tag,
@@ -161,6 +134,9 @@ func (m *Manager) EnsureCompiledRuleSets(cfg *schema.ShieldsConfig) ([]CompiledS
 			SRSPath:   srsPath,
 			RuleCount: ruleCount,
 		})
+	}
+	if seedUpgraded {
+		_ = os.WriteFile(versionFile, []byte(CurrentSeedVersion+"\n"), 0o644)
 	}
 
 	// Compile user custom blocklist domains into an independent binary .srs rule set
@@ -254,6 +230,12 @@ func (m *Manager) UpdateList(ctx context.Context, list *schema.ShieldListConfig)
 	} else {
 		parsed = parser.ParseAdBlockRules(string(body))
 	}
+	// Union with our built-in curated seed for this tag (if any) so major telemetry & AdBlocker-Test
+	// tracker domains remain covered even when upstream lists defer them to larger/aggressive tiers.
+	if seedText, hasSeed := builtInSeedRules[list.Tag]; hasSeed && list.Format != "qx" {
+		seedParsed := parser.ParseAdBlockRules(seedText)
+		mergeParsedRuleSets(parsed, seedParsed)
+	}
 	if parsed.TotalCount == 0 {
 		return false, 0, fmt.Errorf("shield list %s produced zero valid rules", list.Tag)
 	}
@@ -263,10 +245,71 @@ func (m *Manager) UpdateList(ctx context.Context, list *schema.ShieldListConfig)
 	}
 	list.LocalSRSPath = srsPath
 	list.RuleCount = parsed.TotalCount
+	list.LastUpdated = time.Now().UTC().Format(time.RFC3339)
 	if etag := resp.Header.Get("ETag"); etag != "" {
 		list.ETag = etag
 	}
 	return true, parsed.TotalCount, nil
+}
+
+// UpdateAllActiveLists concurrently downloads & compiles all active remote Shields rule sets
+// (AdGuard DNS Filter, OISD Small/Big, EasyList) and mutates matching entries in cfg.Lists.
+func (m *Manager) UpdateAllActiveLists(ctx context.Context, cfg *schema.ShieldsConfig) ShieldsUpdateSummary {
+	var summary ShieldsUpdateSummary
+	if cfg == nil || cfg.Level == schema.ShieldsOff {
+		return summary
+	}
+	activeSet := make(map[string]bool)
+	for _, a := range ActiveLists(cfg) {
+		activeSet[a.Tag] = true
+	}
+
+	type idxWork struct {
+		idx  int
+		copy schema.ShieldListConfig
+	}
+	var works []idxWork
+	for i := range cfg.Lists {
+		if activeSet[cfg.Lists[i].Tag] && strings.TrimSpace(cfg.Lists[i].URL) != "" {
+			works = append(works, idxWork{idx: i, copy: cfg.Lists[i]})
+		}
+	}
+
+	results := make([]ShieldsListUpdateResult, len(works))
+	updatedCopies := make([]schema.ShieldListConfig, len(works))
+	var wg sync.WaitGroup
+	for i, w := range works {
+		wg.Add(1)
+		go func(slot int, item idxWork) {
+			defer wg.Done()
+			cp := item.copy
+			updated, count, err := m.UpdateList(ctx, &cp)
+			updatedCopies[slot] = cp
+			res := ShieldsListUpdateResult{
+				Tag:       cp.Tag,
+				Name:      cp.Name,
+				Updated:   updated,
+				RuleCount: count,
+			}
+			if err != nil {
+				res.Error = err.Error()
+			}
+			results[slot] = res
+		}(i, w)
+	}
+	wg.Wait()
+
+	for i, w := range works {
+		if results[i].Error == "" {
+			cfg.Lists[w.idx] = updatedCopies[i]
+			if results[i].Updated {
+				summary.UpdatedCount++
+			}
+		}
+		summary.TotalRules += cfg.Lists[w.idx].RuleCount
+	}
+	summary.Lists = results
+	return summary
 }
 
 // BuildSingBoxRules constructs sing-box RuleSet, DNSRule, and Route Rule definitions for VPangN Shields:
@@ -496,4 +539,23 @@ func cleanDomainList(in []string) badoption.Listable[string] {
 func sanitizeTag(tag string) string {
 	r := strings.NewReplacer("/", "_", "\\", "_", ":", "_", " ", "_", "..", "_")
 	return r.Replace(strings.TrimSpace(tag))
+}
+
+func mergeParsedRuleSets(dst, extra *parser.ParsedRuleSet) {
+	if dst == nil || extra == nil {
+		return
+	}
+	existing := make(map[string]struct{}, len(dst.DomainSuffixes))
+	for _, s := range dst.DomainSuffixes {
+		existing[s] = struct{}{}
+	}
+	added := 0
+	for _, s := range extra.DomainSuffixes {
+		if _, ok := existing[s]; !ok {
+			dst.DomainSuffixes = append(dst.DomainSuffixes, s)
+			existing[s] = struct{}{}
+			added++
+		}
+	}
+	dst.TotalCount += added
 }

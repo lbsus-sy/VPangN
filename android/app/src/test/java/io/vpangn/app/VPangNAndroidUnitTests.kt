@@ -7,6 +7,7 @@ import io.vpangn.app.data.Formatters
 import io.vpangn.app.data.PerAppMode
 import io.vpangn.app.data.PerAppPolicy
 import io.vpangn.app.data.models.ActiveConnectionInfoDto
+import io.vpangn.app.data.models.ActiveDelayResult
 import io.vpangn.app.data.models.BlockedEvent
 import io.vpangn.app.data.models.ConvertQxResponse
 import io.vpangn.app.data.models.DeleteSubscriptionResponse
@@ -33,6 +34,7 @@ import io.vpangn.app.data.models.RuleMatchResult
 import io.vpangn.app.data.models.RuleSetConfig
 import io.vpangn.app.data.models.SelectOutboundResponse
 import io.vpangn.app.data.models.ShieldsStatsSnapshot
+import io.vpangn.app.data.models.ShieldsUpdateSummary
 import io.vpangn.app.data.models.SpeedTestNodesResponse
 import io.vpangn.app.data.models.StatusEnvelope
 import io.vpangn.app.data.models.SubscriptionConfig
@@ -166,13 +168,15 @@ private class FakeCoreBridge : CoreBridgeInterface {
     override suspend fun exportNodeUri(idOrTag: String): ExportNodeUriResponse =
         ExportNodeUriResponse(nodeId = idOrTag, tag = "香港-01", uri = "vless://uuid@hk.example.com:443#HK", qrPngBase64 = "iVBORw0KGgo=")
     override suspend fun registerWarp(): WarpRegisterResponse =
-        WarpRegisterResponse(true, "warp-1", "172.16.0.2", "162.159.192.1", 2408)
+        WarpRegisterResponse(true, "warp-1", "172.16.0.2", listOf(163, 192, 12), "162.159.192.1", 2408)
     override suspend fun scanWarpEndpoints(maxCandidates: Int, applyBest: Boolean): WarpScanResponse = WarpScanResponse()
     override suspend fun setShieldsLevel(level: String, blockQuic: Boolean): EngineStatus {
         config = config.copy(shields = config.shields.copy(level = level, blockQuicForAds = blockQuic))
         status = status.copy(shieldsLevel = level)
         return status
     }
+    override suspend fun updateShieldsLists(): ShieldsUpdateSummary =
+        ShieldsUpdateSummary(updatedCount = 2, totalRules = 104200)
     override suspend fun setRoutingMode(routingMode: String): RoutingModeResponse {
         config = config.copy(meta = config.meta.copy(routingMode = routingMode))
         status = status.copy(routingMode = routingMode)
@@ -180,6 +184,8 @@ private class FakeCoreBridge : CoreBridgeInterface {
     }
     override suspend fun checkExitIP(): ExitIPCheckResult =
         ExitIPCheckResult(viaProxy = true, exitIP = "104.28.1.1", countryCode = "HK", colo = "HKG", warpStatus = "on", latencyMs = 68)
+    override suspend fun checkActiveDelay(): ActiveDelayResult =
+        ActiveDelayResult(running = true, activeOutbound = status.selectedOutbound, resolvedOutbound = "🇸🇬 SG-Railway", realDelayMs = 112, reachable = true, testedAt = "2026-12-14T10:00:00Z")
     override suspend fun getLogs(limit: Int): List<LogEntryDto> =
         listOf(LogEntryDto(id = 1, timestamp = "18:00:00", level = "info", source = "core", message = "sing-box ready"))
     override suspend fun clearLogs() {}
@@ -453,5 +459,33 @@ class VPangNAndroidUnitTests {
         vm.requestShareNode("n-sub-1")
         advanceUntilIdle()
         assertTrue(vm.uiState.value.shareNodePreview?.uri?.startsWith("vless://") == true)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun v12Parity_ActiveDelayRefreshShieldsUpdateAndWarpReservedIntList() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fakeCore = FakeCoreBridge()
+        val vm = VPangNViewModel(core = fakeCore, scope = TestScope(dispatcher))
+
+        vm.initialize()
+        advanceUntilIdle()
+
+        // Connect -> auto-triggers active real delay refresh
+        vm.applyLiveEngineStatus(EngineStatus(running = true, selectedOutbound = "sub-auto-sub-1", semanticState = VPangNConstants.SEMANTIC_NODE_ACCELERATED))
+        advanceUntilIdle()
+        assertEquals(112, vm.uiState.value.activeRealDelayMs)
+        assertEquals("112 ms", vm.uiState.value.activeRealDelayDisplay)
+        assertEquals("🇸🇬 SG-Railway", vm.uiState.value.engine.resolvedOutbound)
+
+        // Manual Shields update refreshes rule counts cleanly
+        vm.updateShieldsLists()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.statusBanner.contains("104200"))
+
+        // WarpRegisterResponse cleanly decodes Go []int reserved array (v1.2.0 Bug 1 parity)
+        val warpJson = """{"newly_registered":false,"account_id":"acc-1","ipv4":"172.16.0.2/32","reserved":[163,192,12],"endpoint_host":"engage.cloudflareclient.com","endpoint_port":2408}"""
+        val decoded = VPangNConstants.CompactJson.decodeFromString(WarpRegisterResponse.serializer(), warpJson)
+        assertEquals(listOf(163, 192, 12), decoded.reserved)
     }
 }

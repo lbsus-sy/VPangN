@@ -186,6 +186,33 @@ public sealed class ExitIPCheckResult
     [JsonPropertyName("error")] public string? Error { get; set; }
 }
 
+public sealed class ActiveDelayResult
+{
+    [JsonPropertyName("running")] public bool Running { get; set; }
+    [JsonPropertyName("active_outbound")] public string? ActiveOutbound { get; set; }
+    [JsonPropertyName("resolved_outbound")] public string? ResolvedOutbound { get; set; }
+    [JsonPropertyName("real_delay_ms")] public int RealDelayMs { get; set; }
+    [JsonPropertyName("reachable")] public bool Reachable { get; set; }
+    [JsonPropertyName("tested_at")] public string TestedAt { get; set; } = string.Empty;
+    [JsonPropertyName("error")] public string? Error { get; set; }
+}
+
+public sealed class ShieldsListUpdateResult
+{
+    [JsonPropertyName("tag")] public string Tag { get; set; } = string.Empty;
+    [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
+    [JsonPropertyName("updated")] public bool Updated { get; set; }
+    [JsonPropertyName("rule_count")] public int RuleCount { get; set; }
+    [JsonPropertyName("error")] public string? Error { get; set; }
+}
+
+public sealed class ShieldsUpdateSummary
+{
+    [JsonPropertyName("updated_count")] public int UpdatedCount { get; set; }
+    [JsonPropertyName("total_rules")] public int TotalRules { get; set; }
+    [JsonPropertyName("lists")] public List<ShieldsListUpdateResult> Lists { get; set; } = [];
+}
+
 public sealed class LogEntryDto
 {
     [JsonPropertyName("id")] public long Id { get; set; }

@@ -24,6 +24,7 @@ windows/.vs/
 
 # Android (Phase 4)
 android/.gradle/
+android/.kotlin/
 android/local.properties
 android/**/build/
 android/app/libs/*.aar

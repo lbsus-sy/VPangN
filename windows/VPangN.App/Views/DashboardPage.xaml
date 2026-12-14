@@ -10,22 +10,27 @@
             <!-- Top 2-Column Hero Layout -->
             <Grid ColumnSpacing="20">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.05*" />
-                    <ColumnDefinition Width="1.25*" />
+                    <ColumnDefinition Width="1.08*" />
+                    <ColumnDefinition Width="1.22*" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Left: Hero One-Click Connect Card -->
+                <!-- Left: Hero One-Click Connect Card (Hiddify-inspired Live Speed & Real Delay) -->
                 <Border Grid.Column="0" Style="{StaticResource VpGlassCardStyle}">
                     <StackPanel Spacing="12" HorizontalAlignment="Stretch">
-                        <Grid>
-                            <Border x:Name="SemanticPill" Style="{StaticResource VpPillBadgeStyle}" HorizontalAlignment="Left">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="SemanticPill" Grid.Column="0" Style="{StaticResource VpPillBadgeStyle}" HorizontalAlignment="Left">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Ellipse x:Name="SemanticDot" Width="8" Height="8" Fill="#64748B" />
-                                    <TextBlock x:Name="SemanticPillText" Text="靜謐待機 · WARP 就緒" FontSize="12" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="SemanticPillText" Text="靜謐待機 · WARP 就緒" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </Border>
                             <TextBlock
                                 x:Name="UptimeLabel"
+                                Grid.Column="1"
                                 Text="00:00"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Center"
@@ -45,7 +50,8 @@
                                 Text="未連線"
                                 FontSize="22"
                                 FontWeight="Bold"
-                                HorizontalAlignment="Center" />
+                                HorizontalAlignment="Center"
+                                TextTrimming="CharacterEllipsis" />
                             <TextBlock
                                 x:Name="HeroSubtitle"
                                 Text="點擊一鍵秒連，立即啟用內建 Cloudflare WARP 與去廣告護盾"
@@ -53,8 +59,78 @@
                                 Foreground="{ThemeResource VpMutedText}"
                                 TextAlignment="Center"
                                 TextWrapping="Wrap"
-                                MaxWidth="340" />
+                                MaxWidth="360" />
                         </StackPanel>
+
+                        <!-- Hiddify-style Live Speed + Real Delay Bar (Manual Refresh + 60s Auto-Refresh) -->
+                        <Border Background="{ThemeResource VpSubtleSurface}" CornerRadius="14" Padding="14,10" BorderBrush="{ThemeResource VpCardBorder}" BorderThickness="1">
+                            <StackPanel Spacing="8">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="1" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Live Download / Upload Speed -->
+                                    <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="即時速率" FontSize="11" Foreground="{ThemeResource VpMutedText}" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock x:Name="HeroDownSpeedText" Text="↓ 0 B/s" FontSize="14" FontWeight="Bold" Foreground="#10B981" FontFamily="Cascadia Code, Consolas" />
+                                            <TextBlock x:Name="HeroUpSpeedText" Text="↑ 0 B/s" FontSize="12" Foreground="#0EA5E9" VerticalAlignment="Bottom" FontFamily="Cascadia Code, Consolas" />
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <Border Grid.Column="1" Background="{ThemeResource VpCardBorder}" Margin="0,2" />
+
+                                    <!-- Live Real Delay + Manual Refresh -->
+                                    <Grid Grid.Column="2" ColumnSpacing="6" VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Spacing="2">
+                                            <TextBlock Text="真連接延遲" FontSize="11" Foreground="{ThemeResource VpMutedText}" />
+                                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                <Ellipse x:Name="HeroDelayDot" Width="8" Height="8" Fill="#64748B" />
+                                                <TextBlock x:Name="HeroDelayText" Text="-- ms" FontSize="15" FontWeight="Bold" FontFamily="Cascadia Code, Consolas" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <Button
+                                            x:Name="BtnRefreshDelay"
+                                            Grid.Column="1"
+                                            ToolTipService.ToolTip="立即手動刷新真延遲（連線後每 60 秒自動刷新）"
+                                            CornerRadius="8"
+                                            Padding="8,6"
+                                            VerticalAlignment="Center"
+                                            Click="OnRefreshDelayClick">
+                                            <FontIcon Glyph="&#xE72C;" FontSize="13" />
+                                        </Button>
+                                    </Grid>
+                                </Grid>
+
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        x:Name="HeroDelayTimestampText"
+                                        Grid.Column="0"
+                                        Text="連線後每 60 秒自動刷新"
+                                        FontSize="11"
+                                        Foreground="{ThemeResource VpMutedText}"
+                                        VerticalAlignment="Center"
+                                        TextTrimming="CharacterEllipsis" />
+                                    <HyperlinkButton
+                                        Grid.Column="1"
+                                        Content="切換節點 ▸"
+                                        FontSize="11"
+                                        Padding="4,0"
+                                        Click="OnOpenNodesClick" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
 
                         <!-- Quick Mode & Chain Detour Bar -->
                         <Border Background="{ThemeResource VpSubtleSurface}" CornerRadius="12" Padding="14,10">
@@ -71,7 +147,7 @@
                                     <Button x:Name="BtnModeChain" Grid.Column="2" Content="鏈式落地" FontSize="12" Padding="6,6" HorizontalAlignment="Stretch" CornerRadius="8" Click="OnModeChainClick" />
                                 </Grid>
 
-                                <TextBlock Text="路由模式（v2rayN / Hiddify 風格）" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource VpMutedText}" Margin="0,4,0,0" />
+                                <TextBlock Text="路由模式（規則 / 全域 / 直連）" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource VpMutedText}" Margin="0,4,0,0" />
                                 <Grid ColumnSpacing="6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -104,7 +180,7 @@
 
                                 <Border Height="1" Background="{ThemeResource VpCardBorder}" Margin="0,2,0,2" />
 
-                                <!-- Phase 3: WinTUN Global Tunnel Quick Toggle -->
+                                <!-- WinTUN Global Tunnel Quick Toggle -->
                                 <Grid ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -174,37 +250,33 @@
                 </Grid>
             </Border>
 
-            <!-- Bottom: Millisecond Zero-Restart Hot-Switch Strip -->
+            <!-- Bottom: Clean Hiddify-Style Profile Selector (Never dumps 50 individual nodes!) -->
             <Border Style="{StaticResource VpGlassCardStyle}">
                 <StackPanel Spacing="12">
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                             <FontIcon Glyph="&#xE945;" FontSize="16" Foreground="#0EA5E9" />
-                            <TextBlock Text="毫秒級不斷流熱切換" Style="{StaticResource VpSectionHeaderStyle}" />
+                            <TextBlock Text="設定檔與熱切換（Hiddify 風格）" Style="{StaticResource VpSectionHeaderStyle}" />
                             <Border Style="{StaticResource VpPillBadgeStyle}">
                                 <TextBlock Text="零 TUN 重啟" FontSize="11" Foreground="#10B981" FontWeight="SemiBold" />
                             </Border>
                             <Border x:Name="TransportBadge" Style="{StaticResource VpPillBadgeStyle}">
-                                <TextBlock x:Name="TransportBadgeText" Text="本機使用者模式 (HTTP)" FontSize="11" Foreground="{ThemeResource VpMutedText}" FontWeight="SemiBold" />
+                                <TextBlock x:Name="TransportBadgeText" Text="本機使用者模式" FontSize="11" Foreground="{ThemeResource VpMutedText}" FontWeight="SemiBold" />
                             </Border>
                         </StackPanel>
-                        <TextBlock
+                        <Button
                             Grid.Column="1"
-                            x:Name="HotSwitchHint"
-                            Text="點選任一出口立即熱切換"
-                            HorizontalAlignment="Right"
+                            Content="選擇單一節點 (Proxies) ▸"
+                            CornerRadius="10"
                             VerticalAlignment="Center"
-                            TextTrimming="CharacterEllipsis"
-                            Style="{StaticResource VpCaptionMutedStyle}" />
+                            Click="OnOpenNodesClick" />
                     </Grid>
 
-                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="QuickSwitchStrip" Orientation="Horizontal" Spacing="10" Padding="0,0,0,4" />
-                    </ScrollViewer>
+                    <StackPanel x:Name="ProfileCardsPanel" Spacing="10" />
                 </StackPanel>
             </Border>
 

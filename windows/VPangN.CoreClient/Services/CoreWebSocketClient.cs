@@ -25,6 +25,7 @@ public sealed class CoreWebSocketClient : IAsyncDisposable
     public event Action<BlockedEvent, ShieldsStatsSnapshot>? ShieldsPulseReceived;
     public event Action<NetworkRecoveryEventDto>? NetworkRecoveryReceived;
     public event Action<LogEntryDto>? LogReceived;
+    public event Action<ShieldsUpdateSummary>? ShieldsUpdatedReceived;
 
     public CoreWebSocketClient(string baseHttpUrl, string authToken = "", string? pipeName = null)
     {
@@ -179,6 +180,10 @@ public sealed class CoreWebSocketClient : IAsyncDisposable
                 case "log":
                     var logEntry = env.Data.Deserialize<LogEntryDto>(VPangNConstants.JsonOptions);
                     if (logEntry is not null) LogReceived?.Invoke(logEntry);
+                    break;
+                case "shields_updated":
+                    var shieldsUpd = env.Data.Deserialize<ShieldsUpdateSummary>(VPangNConstants.JsonOptions);
+                    if (shieldsUpd is not null) ShieldsUpdatedReceived?.Invoke(shieldsUpd);
                     break;
             }
         }

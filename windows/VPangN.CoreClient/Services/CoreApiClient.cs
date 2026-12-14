@@ -212,6 +212,15 @@ public sealed class CoreApiClient : IDisposable
     public Task<ExitIPCheckResult> CheckExitIPAsync(CancellationToken ct = default)
         => SendAsync<ExitIPCheckResult>(HttpMethod.Get, "api/v1/system/ip-check", null, ct);
 
+    public Task<ActiveDelayResult> GetActiveDelayAsync(string? testUrl = null, CancellationToken ct = default)
+        => SendAsync<ActiveDelayResult>(
+            HttpMethod.Get,
+            string.IsNullOrWhiteSpace(testUrl)
+                ? "api/v1/system/active-delay"
+                : $"api/v1/system/active-delay?url={Uri.EscapeDataString(testUrl)}",
+            null,
+            ct);
+
     public Task<LogsResponse> GetLogsAsync(int limit = 150, CancellationToken ct = default)
         => SendAsync<LogsResponse>(HttpMethod.Get, $"api/v1/logs?limit={limit}", null, ct);
 
@@ -240,6 +249,9 @@ public sealed class CoreApiClient : IDisposable
 
     public Task<ShieldsStatsSnapshot> GetShieldsStatsAsync(CancellationToken ct = default)
         => SendAsync<ShieldsStatsSnapshot>(HttpMethod.Get, "api/v1/shields/stats", null, ct);
+
+    public Task<ShieldsUpdateSummary> UpdateShieldsListsAsync(CancellationToken ct = default)
+        => SendAsync<ShieldsUpdateSummary>(HttpMethod.Post, "api/v1/shields/update", new { }, ct);
 
     public Task<RuleMatchResult> TestRuleMatchAsync(RuleMatchQuery query, CancellationToken ct = default)
         => SendAsync<RuleMatchResult>(HttpMethod.Post, "api/v1/routing/test", query, ct);

@@ -285,6 +285,11 @@ func (c *VPangNCore) CheckExitIPJSON() (string, error) {
 	return c.dispatch(http.MethodGet, "/api/v1/system/ip-check", "")
 }
 
+// ActiveDelayJSON measures live end-to-end real delay through the active outbound (for Dashboard manual + 60s refresh).
+func (c *VPangNCore) ActiveDelayJSON() (string, error) {
+	return c.dispatch(http.MethodGet, "/api/v1/system/active-delay", "")
+}
+
 // LogsJSON returns the latest core log entries.
 func (c *VPangNCore) LogsJSON(limit int32) (string, error) {
 	return c.dispatch(http.MethodGet, fmt.Sprintf("/api/v1/logs?limit=%d", limit), "")
@@ -326,6 +331,11 @@ func (c *VPangNCore) SetShieldsLevelJSON(level string, blockQuicForAds bool) (st
 // ShieldsStatsJSON returns today's blocked count, estimated saved traffic, top domains, and recent events.
 func (c *VPangNCore) ShieldsStatsJSON() (string, error) {
 	return c.dispatch(http.MethodGet, "/api/v1/shields/stats", "")
+}
+
+// UpdateShieldsJSON downloads and compiles the latest remote AdGuard DNS & OISD binary .srs rule sets.
+func (c *VPangNCore) UpdateShieldsJSON() (string, error) {
+	return c.dispatch(http.MethodPost, "/api/v1/shields/update", "{}")
 }
 
 // TestRuleMatchJSON simulates rule evaluation for a URL/domain/IP and returns the matched layer & outbound.

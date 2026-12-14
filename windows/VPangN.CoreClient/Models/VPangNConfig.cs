@@ -363,6 +363,7 @@ public sealed class ShieldListConfig
     [JsonPropertyName("enabled")] public bool Enabled { get; set; } = true;
     [JsonPropertyName("update_interval_hours")] public int UpdateIntervalHours { get; set; } = 24;
     [JsonPropertyName("rule_count")] public int RuleCount { get; set; }
+    [JsonPropertyName("last_updated")] public string? LastUpdated { get; set; }
     [JsonPropertyName("etag")] public string? ETag { get; set; }
 }
 

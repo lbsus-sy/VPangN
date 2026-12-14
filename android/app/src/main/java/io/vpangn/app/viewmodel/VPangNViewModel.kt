@@ -25,12 +25,18 @@ import io.vpangn.app.data.models.TrafficStats
 import io.vpangn.app.data.models.VPangNConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 data class TrafficSample(val uploadBps: Double, val downloadBps: Double)
@@ -55,6 +61,11 @@ data class VPangNUiState(
     val warpLatency: String = "未測速",
     val exitIpSummary: String = "點擊檢測真實出口 IP 與 WARP 狀態",
     val lastExitIpCheck: ExitIPCheckResult? = null,
+    val activeRealDelayMs: Int = 0,
+    val activeRealDelayDisplay: String = "-- ms",
+    val isRefreshingActiveDelay: Boolean = false,
+    val activeDelayUpdatedAt: String = "連線後每 60 秒自動刷新",
+    val isUpdatingShields: Boolean = false,
     val logs: List<LogEntryDto> = emptyList(),
     val activeConnections: List<ActiveConnectionInfoDto> = emptyList(),
     val shareNodePreview: ExportNodeUriResponse? = null,
@@ -85,6 +96,19 @@ class VPangNViewModel(
 
     private val _uiState = MutableStateFlow(VPangNUiState(perAppPolicy = initialPerAppPolicy))
     val uiState: StateFlow<VPangNUiState> = _uiState.asStateFlow()
+    private var autoRefreshJob: Job? = null
+
+    fun startAutoRefreshLoop() {
+        autoRefreshJob?.cancel()
+        autoRefreshJob = scope.launch {
+            while (isActive) {
+                delay(60_000L)
+                if (_uiState.value.engine.running) {
+                    refreshActiveDelay()
+                }
+            }
+        }
+    }
 
     fun initialize() {
         scope.launch {
@@ -119,7 +143,23 @@ class VPangNViewModel(
     }
 
     fun applyLiveEngineStatus(status: EngineStatus) {
-        _uiState.update { it.copy(engine = status, isBusy = false) }
+        val wasRunning = _uiState.value.engine.running
+        _uiState.update { st ->
+            if (!status.running) {
+                st.copy(
+                    engine = status,
+                    isBusy = false,
+                    activeRealDelayMs = 0,
+                    activeRealDelayDisplay = "-- ms",
+                    activeDelayUpdatedAt = "連線後每 60 秒自動刷新"
+                )
+            } else {
+                st.copy(engine = status, isBusy = false)
+            }
+        }
+        if (!wasRunning && status.running) {
+            refreshActiveDelay()
+        }
     }
 
     fun applyLiveTraffic(traffic: TrafficStats) {
@@ -191,6 +231,9 @@ class VPangNViewModel(
                             } ms · 不斷流）",
                             errorMessage = null
                         )
+                    }
+                    if (groupTag == VPangNConstants.TAG_PROXY_SELECT) {
+                        refreshActiveDelay()
                     }
                 } else {
                     configStore.commitVisualChange(ConfigOrigin.QUICK_ACTION) { cfg ->
@@ -542,6 +585,76 @@ class VPangNViewModel(
                 _uiState.update { it.copy(lastExitIpCheck = res, exitIpSummary = text) }
             } catch (ex: Exception) {
                 _uiState.update { it.copy(exitIpSummary = "出口檢測失敗：${ex.message}") }
+            }
+        }
+    }
+
+    fun refreshActiveDelay() {
+        if (!_uiState.value.engine.running || _uiState.value.isRefreshingActiveDelay) return
+        scope.launch {
+            _uiState.update { it.copy(isRefreshingActiveDelay = true, activeRealDelayDisplay = "測速中…") }
+            try {
+                val res = core.checkActiveDelay()
+                val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                _uiState.update { st ->
+                    if (!res.running) {
+                        st.copy(
+                            activeRealDelayMs = 0,
+                            activeRealDelayDisplay = "-- ms",
+                            activeDelayUpdatedAt = "尚未連線"
+                        )
+                    } else {
+                        val ms = if (res.reachable && res.realDelayMs > 0) res.realDelayMs else -1
+                        val disp = if (ms > 0) "$ms ms" else "逾時"
+                        val nextEngine = if (res.resolvedOutbound.isNotBlank()) {
+                            st.engine.copy(resolvedOutbound = res.resolvedOutbound)
+                        } else st.engine
+                        st.copy(
+                            engine = nextEngine,
+                            activeRealDelayMs = ms,
+                            activeRealDelayDisplay = disp,
+                            activeDelayUpdatedAt = "更新於 $timeStr · 每 60 秒自動刷新"
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                _uiState.update {
+                    it.copy(
+                        activeRealDelayMs = -1,
+                        activeRealDelayDisplay = "逾時",
+                        activeDelayUpdatedAt = "刷新失敗 $timeStr"
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(isRefreshingActiveDelay = false) }
+            }
+        }
+    }
+
+    fun updateShieldsLists() {
+        if (_uiState.value.isUpdatingShields) return
+        scope.launch {
+            _uiState.update {
+                it.copy(
+                    isUpdatingShields = true,
+                    statusBanner = "正在下載最新 AdGuard DNS / OISD 去廣告規則庫…"
+                )
+            }
+            try {
+                val summary = core.updateShieldsLists()
+                val cfg = core.getConfig()
+                configStore.loadFromCore(cfg)
+                _uiState.update {
+                    it.copy(
+                        statusBanner = "去廣告規則庫更新完成：共 ${summary.totalRules} 條規則已生效",
+                        errorMessage = null
+                    )
+                }
+            } catch (ex: Exception) {
+                _uiState.update { it.copy(errorMessage = "更新去廣告規則庫失敗：${ex.message}") }
+            } finally {
+                _uiState.update { it.copy(isUpdatingShields = false) }
             }
         }
     }

@@ -58,10 +58,10 @@
                 <TextBlock Text="VPangN" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
                 <TextBlock Text="唯鵬鵬" FontSize="12" Foreground="{ThemeResource VpMutedText}" CharacterSpacing="100" VerticalAlignment="Center" />
 
-                <Border Style="{StaticResource VpPillBadgeStyle}" Margin="10,0,0,0" VerticalAlignment="Center">
+                <Border Style="{StaticResource VpPillBadgeStyle}" Margin="10,0,0,0" VerticalAlignment="Center" MaxWidth="280">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <Ellipse x:Name="TitleStatusDot" Width="7" Height="7" Fill="#64748B" />
-                        <TextBlock x:Name="TitleStatusText" Text="核心初始化中…" FontSize="11" />
+                        <TextBlock x:Name="TitleStatusText" Text="核心初始化中…" FontSize="11" MaxWidth="236" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                 </Border>
             </StackPanel>

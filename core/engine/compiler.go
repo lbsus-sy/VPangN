@@ -13,6 +13,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json/badoption"
+	"github.com/vpangn/vpangn/core/parser"
 	"github.com/vpangn/vpangn/core/schema"
 	"github.com/vpangn/vpangn/core/shields"
 	"github.com/vpangn/vpangn/core/warp"
@@ -547,6 +548,12 @@ func compileWireGuardNodeEndpoint(n *schema.NodeConfig) (option.Endpoint, error)
 	if mtu == 0 {
 		mtu = 1280
 	}
+	var reservedBytes []uint8
+	for _, b := range n.Auth.WGReserved {
+		if b >= 0 && b <= 255 {
+			reservedBytes = append(reservedBytes, uint8(b))
+		}
+	}
 	wgOpts := &option.WireGuardEndpointOptions{
 		System:     false,
 		MTU:        mtu,
@@ -560,7 +567,7 @@ func compileWireGuardNodeEndpoint(n *schema.NodeConfig) (option.Endpoint, error)
 				PreSharedKey:                n.Auth.WGPresharedKey,
 				AllowedIPs:                  badoption.Listable[netip.Prefix]{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")},
 				PersistentKeepaliveInterval: 25,
-				Reserved:                    n.Auth.WGReserved,
+				Reserved:                    reservedBytes,
 			},
 		},
 	}
@@ -581,17 +588,29 @@ func compileNodeOutbound(n *schema.NodeConfig) (option.Outbound, error) {
 	}
 	dialer := option.DialerOptions{Detour: detour}
 	srv := option.ServerOptions{Server: n.Server, ServerPort: uint16(n.Port)}
-	tlsOpts := compileOutboundTLS(&n.TLS)
-	transportOpts := compileV2RayTransport(&n.Transport)
+
+	// Auto-heal WebSocket / HTTPUpgrade ?ed=2048 early data, Host <-> SNI parity, bracketed Host values,
+	// and WS TLS ALPN (http/1.1) so both newly imported and previously saved Cloudflare/Railway/Xray nodes
+	// work identically to Hiddify!
+	trCopy := n.Transport
+	tlsCopy := n.TLS
+	parser.SyncTransportAndTLS(&trCopy, &tlsCopy)
+
+	tlsOpts := compileOutboundTLS(&tlsCopy)
+	transportOpts := compileV2RayTransport(&trCopy)
 	muxOpts := compileMultiplex(&n.Multiplex)
 
 	switch n.Type {
 	case schema.NodeVLESS:
+		flow := n.Auth.Flow
+		if trCopy.Type != "" && trCopy.Type != schema.TransportTCP {
+			flow = ""
+		}
 		opts := &option.VLESSOutboundOptions{
 			DialerOptions:               dialer,
 			ServerOptions:               srv,
 			UUID:                        n.Auth.UUID,
-			Flow:                        n.Auth.Flow,
+			Flow:                        flow,
 			OutboundTLSOptionsContainer: option.OutboundTLSOptionsContainer{TLS: tlsOpts},
 			Multiplex:                   muxOpts,
 			Transport:                   transportOpts,

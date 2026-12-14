@@ -257,6 +257,7 @@ public sealed partial class MainWindow : Window
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
+        App.ViewModel.StopBackgroundLoops();
         try { TrayIcon.Dispose(); } catch { }
         App.ShutdownCore();
         _ = _exiting;

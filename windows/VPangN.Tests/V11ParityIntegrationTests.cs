@@ -65,39 +65,56 @@ public sealed class V11ParityIntegrationTests
 
             var vm = new MainViewModel { ManageWindowsSystemProxy = false };
             await vm.InitializeAsync(api, ws);
-            Assert.True(vm.IsCoreReady);
-            Assert.Contains("1.1.0", vm.CoreVersion);
+            try
+            {
+                Assert.True(vm.IsCoreReady);
+                Assert.Contains("1.2.0", vm.CoreVersion);
 
-            // 1. Import Clash YAML subscription
-            var subRes = await vm.ImportSubscriptionAsync(subPrefix + "sub", "");
-            Assert.NotNull(subRes?.Subscription);
-            Assert.Equal("唯鵬鵬測試訂閱", subRes!.Subscription!.Name);
-            Assert.Single(vm.Subscriptions);
-            Assert.Equal(2, vm.Nodes.Count);
-            Assert.StartsWith("sub-auto-", subRes.Subscription.AutoGroupTag);
+                // 0. Active Delay API returns clean structured response when disconnected
+                var delay = await api.GetActiveDelayAsync();
+                Assert.False(delay.Running);
+                Assert.False(string.IsNullOrEmpty(delay.TestedAt));
 
-            // 2. Export Share URI & QR Code PNG Base64
-            var share = await vm.ExportNodeUriAsync(vm.Nodes[0].Id);
-            Assert.NotNull(share);
-            Assert.StartsWith("vless://", share!.Uri);
-            Assert.True(Convert.FromBase64String(share.QrPngBase64).Length > 100);
+                // 0b. WARP Register deserializes reserved as List<int> (v1.2.0 Bug 1 regression test)
+                await vm.RegisterWarpAsync();
+                Assert.True(string.IsNullOrEmpty(vm.LastError), $"RegisterWarp failed: {vm.LastError}");
+                Assert.Contains("金鑰", vm.WarpAccountStatus);
 
-            // 3. Routing Mode switch (rule -> global -> direct -> rule)
-            await vm.SetRoutingModeAsync(VPangNConstants.RoutingModeGlobal);
-            Assert.Equal(VPangNConstants.RoutingModeGlobal, vm.RoutingMode);
-            await vm.SetRoutingModeAsync(VPangNConstants.RoutingModeRule);
-            Assert.Equal(VPangNConstants.RoutingModeRule, vm.RoutingMode);
+                // 1. Import Clash YAML subscription
+                var subRes = await vm.ImportSubscriptionAsync(subPrefix + "sub", "");
+                Assert.NotNull(subRes?.Subscription);
+                Assert.Equal("唯鵬鵬測試訂閱", subRes!.Subscription!.Name);
+                Assert.Single(vm.Subscriptions);
+                Assert.Equal(2, vm.Nodes.Count);
+                Assert.StartsWith("sub-auto-", subRes.Subscription.AutoGroupTag);
 
-            // 4. Logs & Connections diagnostic APIs
-            await vm.RefreshLogsAsync();
-            Assert.NotEmpty(vm.Logs);
-            await vm.RefreshConnectionsAsync();
+                // 2. Export Share URI & QR Code PNG Base64
+                var share = await vm.ExportNodeUriAsync(vm.Nodes[0].Id);
+                Assert.NotNull(share);
+                Assert.StartsWith("vless://", share!.Uri);
+                Assert.True(Convert.FromBase64String(share.QrPngBase64).Length > 100);
 
-            // 5. Sort & Delete subscription cleanly removes its nodes
-            await vm.SortNodesAsync("name");
-            await vm.DeleteSubscriptionAsync(subRes.Subscription.Id);
-            Assert.Empty(vm.Subscriptions);
-            Assert.Empty(vm.Nodes);
+                // 3. Routing Mode switch (rule -> global -> direct -> rule)
+                await vm.SetRoutingModeAsync(VPangNConstants.RoutingModeGlobal);
+                Assert.Equal(VPangNConstants.RoutingModeGlobal, vm.RoutingMode);
+                await vm.SetRoutingModeAsync(VPangNConstants.RoutingModeRule);
+                Assert.Equal(VPangNConstants.RoutingModeRule, vm.RoutingMode);
+
+                // 4. Logs & Connections diagnostic APIs
+                await vm.RefreshLogsAsync();
+                Assert.NotEmpty(vm.Logs);
+                await vm.RefreshConnectionsAsync();
+
+                // 5. Sort & Delete subscription cleanly removes its nodes
+                await vm.SortNodesAsync("name");
+                await vm.DeleteSubscriptionAsync(subRes.Subscription.Id);
+                Assert.Empty(vm.Subscriptions);
+                Assert.Empty(vm.Nodes);
+            }
+            finally
+            {
+                vm.StopBackgroundLoops();
+            }
         }
         finally
         {

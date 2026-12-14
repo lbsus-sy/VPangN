@@ -245,7 +245,7 @@ type NodeAuthConfig struct {
 	WGPrivateKey      string   `json:"wg_private_key,omitempty"`
 	WGPublicKey       string   `json:"wg_public_key,omitempty"`
 	WGPresharedKey    string   `json:"wg_preshared_key,omitempty"`
-	WGReserved        []uint8  `json:"wg_reserved,omitempty"`
+	WGReserved        []int    `json:"wg_reserved,omitempty"`
 	WGLocalAddresses  []string `json:"wg_local_addresses,omitempty"`
 	WGMTU             int      `json:"wg_mtu,omitempty"`
 }
@@ -407,6 +407,7 @@ type ShieldListConfig struct {
 	Enabled             bool   `json:"enabled"`
 	UpdateIntervalHours int    `json:"update_interval_hours"`
 	RuleCount           int    `json:"rule_count,omitempty"`
+	LastUpdated         string `json:"last_updated,omitempty"`
 	ETag                string `json:"etag,omitempty"`
 }
 

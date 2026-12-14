@@ -1,6 +1,7 @@
 package io.vpangn.app.data
 
 import io.vpangn.app.data.models.ActiveConnectionInfoDto
+import io.vpangn.app.data.models.ActiveDelayResult
 import io.vpangn.app.data.models.BlockedEvent
 import io.vpangn.app.data.models.ConnectionsResponse
 import io.vpangn.app.data.models.ConvertQxResponse
@@ -21,6 +22,7 @@ import io.vpangn.app.data.models.RuleMatchResult
 import io.vpangn.app.data.models.SelectOutboundResponse
 import io.vpangn.app.data.models.ShieldsPulseEvent
 import io.vpangn.app.data.models.ShieldsStatsSnapshot
+import io.vpangn.app.data.models.ShieldsUpdateSummary
 import io.vpangn.app.data.models.SpeedTestNodesResponse
 import io.vpangn.app.data.models.StatusEnvelope
 import io.vpangn.app.data.models.TrafficStats
@@ -43,6 +45,7 @@ interface CoreEventListener {
     fun onShieldsPulse(event: BlockedEvent, stats: ShieldsStatsSnapshot)
     fun onNetworkRecovery(event: NetworkRecoveryEvent)
     fun onLog(entry: LogEntryDto) {}
+    fun onShieldsUpdated(summary: ShieldsUpdateSummary) {}
 }
 
 interface CoreBridgeInterface {
@@ -82,8 +85,10 @@ interface CoreBridgeInterface {
     suspend fun registerWarp(): WarpRegisterResponse
     suspend fun scanWarpEndpoints(maxCandidates: Int = 8, applyBest: Boolean = true): WarpScanResponse
     suspend fun setShieldsLevel(level: String, blockQuic: Boolean): EngineStatus
+    suspend fun updateShieldsLists(): ShieldsUpdateSummary
     suspend fun setRoutingMode(routingMode: String): RoutingModeResponse
     suspend fun checkExitIP(): ExitIPCheckResult
+    suspend fun checkActiveDelay(): ActiveDelayResult
     suspend fun getLogs(limit: Int = 150): List<LogEntryDto>
     suspend fun clearLogs()
     suspend fun getConnections(): List<ActiveConnectionInfoDto>
@@ -128,6 +133,9 @@ class LibboxCoreBridge(
                     }
                     "log" -> {
                         listener.onLog(json.decodeFromString(LogEntryDto.serializer(), jsonPayload))
+                    }
+                    "shields_updated" -> {
+                        listener.onShieldsUpdated(json.decodeFromString(ShieldsUpdateSummary.serializer(), jsonPayload))
                     }
                 }
             }
@@ -263,12 +271,20 @@ class LibboxCoreBridge(
             json.decodeFromString(StatusEnvelope.serializer(), core.statusJSON()).engine
         }
 
+    override suspend fun updateShieldsLists(): ShieldsUpdateSummary = withContext(Dispatchers.IO) {
+        json.decodeFromString(ShieldsUpdateSummary.serializer(), core.updateShieldsJSON())
+    }
+
     override suspend fun setRoutingMode(routingMode: String): RoutingModeResponse = withContext(Dispatchers.IO) {
         json.decodeFromString(RoutingModeResponse.serializer(), core.setRoutingModeJSON(routingMode))
     }
 
     override suspend fun checkExitIP(): ExitIPCheckResult = withContext(Dispatchers.IO) {
         json.decodeFromString(ExitIPCheckResult.serializer(), core.checkExitIPJSON())
+    }
+
+    override suspend fun checkActiveDelay(): ActiveDelayResult = withContext(Dispatchers.IO) {
+        json.decodeFromString(ActiveDelayResult.serializer(), core.activeDelayJSON())
     }
 
     override suspend fun getLogs(limit: Int): List<LogEntryDto> = withContext(Dispatchers.IO) {

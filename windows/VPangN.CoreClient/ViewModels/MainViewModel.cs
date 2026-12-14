@@ -17,6 +17,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly Action<Action> _dispatchUI;
     private CoreApiClient? _api;
     private CoreWebSocketClient? _ws;
+    private CancellationTokenSource? _autoRefreshCts;
 
     public BidirectionalConfigStore ConfigStore { get; } = new();
 
@@ -41,9 +42,14 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _mixedListenDisplay = "127.0.0.1:20808";
     [ObservableProperty] private string _uptimeDisplay = "00:00";
 
-    // --- Live Exit IP & Diagnostics ---
+    // --- Live Exit IP, Active Real Delay (60s auto-refresh) & Diagnostics ---
     [ObservableProperty] private string _exitIpSummary = "點擊右側按鈕驗證真實出口 IP 與 WARP 狀態";
     [ObservableProperty] private ExitIPCheckResult? _lastExitIpCheck;
+    [ObservableProperty] private int _activeRealDelayMs;
+    [ObservableProperty] private string _activeRealDelayDisplay = "-- ms";
+    [ObservableProperty] private bool _isRefreshingActiveDelay;
+    [ObservableProperty] private string _activeDelayLastUpdatedDisplay = "連線後每 60 秒自動刷新";
+    [ObservableProperty] private bool _isUpdatingShields;
     [ObservableProperty] private bool _isTestingNodes;
     public ObservableCollection<SubscriptionConfig> Subscriptions { get; } = [];
     public ObservableCollection<LogEntryDto> Logs { get; } = [];
@@ -205,7 +211,17 @@ public sealed partial class MainViewModel : ObservableObject
                     while (Logs.Count > 250) Logs.RemoveAt(0);
                     LogsUpdated?.Invoke();
                 });
+                _ws.ShieldsUpdatedReceived += summary =>
+                {
+                    _ = ReloadConfigAfterShieldsSyncAsync(summary);
+                };
                 _ws.Start();
+            }
+
+            StartActiveDelayAutoRefreshLoop();
+            if (statusEnv.Engine.Running)
+            {
+                _ = RefreshActiveDelayAsync();
             }
 
             // Load initial logs snapshot in background
@@ -247,6 +263,7 @@ public sealed partial class MainViewModel : ObservableObject
             });
             if (st.Running)
             {
+                _ = RefreshActiveDelayAsync();
                 _ = CheckExitIPAsync();
             }
             else
@@ -255,6 +272,9 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     LastExitIpCheck = null;
                     ExitIpSummary = "未連線 · 點擊大按鈕一鍵秒連";
+                    ActiveRealDelayMs = 0;
+                    ActiveRealDelayDisplay = "-- ms";
+                    ActiveDelayLastUpdatedDisplay = "連線後每 60 秒自動刷新";
                 });
             }
         }
@@ -292,6 +312,10 @@ public sealed partial class MainViewModel : ObservableObject
                     StatusBannerMessage = $"已熱切換 {groupTag} → {outboundTag}（{resp.SwitchMicrosec / 1000.0:0.00} ms · 不斷流）";
                     LastError = null;
                 });
+                if (groupTag == VPangNConstants.TagProxySelect)
+                {
+                    _ = RefreshActiveDelayAsync();
+                }
             }
             else
             {
@@ -709,6 +733,143 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _dispatchUI(() => ExitIpSummary = $"出口檢測失敗：{ex.Message}");
         }
+    }
+
+    [RelayCommand]
+    public async Task RefreshActiveDelayAsync()
+    {
+        if (_api is null || !IsConnected || IsRefreshingActiveDelay) return;
+        _dispatchUI(() =>
+        {
+            IsRefreshingActiveDelay = true;
+            ActiveRealDelayDisplay = "測速中…";
+        });
+        try
+        {
+            var res = await _api.GetActiveDelayAsync().ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                if (!res.Running)
+                {
+                    ActiveRealDelayMs = 0;
+                    ActiveRealDelayDisplay = "-- ms";
+                    ActiveDelayLastUpdatedDisplay = "尚未連線";
+                    return;
+                }
+                if (res.Reachable && res.RealDelayMs > 0)
+                {
+                    ActiveRealDelayMs = res.RealDelayMs;
+                    ActiveRealDelayDisplay = $"{res.RealDelayMs} ms";
+                }
+                else
+                {
+                    ActiveRealDelayMs = -1;
+                    ActiveRealDelayDisplay = "逾時";
+                }
+                if (!string.IsNullOrWhiteSpace(res.ResolvedOutbound))
+                {
+                    ResolvedOutbound = res.ResolvedOutbound;
+                    var selLabel = Formatters.FormatOutboundLabel(SelectedOutbound, Subscriptions);
+                    ActiveOutboundDisplay = !string.Equals(ResolvedOutbound, SelectedOutbound, StringComparison.Ordinal)
+                        ? $"{selLabel} → {Formatters.FormatOutboundLabel(ResolvedOutbound, Subscriptions)}"
+                        : selLabel;
+                }
+                ActiveDelayLastUpdatedDisplay = $"更新於 {DateTime.Now:HH:mm:ss} · 每 60 秒自動刷新";
+            });
+        }
+        catch
+        {
+            _dispatchUI(() =>
+            {
+                ActiveRealDelayMs = -1;
+                ActiveRealDelayDisplay = "逾時";
+                ActiveDelayLastUpdatedDisplay = $"刷新失敗 {DateTime.Now:HH:mm:ss}";
+            });
+        }
+        finally
+        {
+            _dispatchUI(() => IsRefreshingActiveDelay = false);
+        }
+    }
+
+    private void StartActiveDelayAutoRefreshLoop()
+    {
+        _autoRefreshCts?.Cancel();
+        _autoRefreshCts?.Dispose();
+        _autoRefreshCts = new CancellationTokenSource();
+        var token = _autoRefreshCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(60));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
+                {
+                    if (IsConnected && _api is not null)
+                    {
+                        await RefreshActiveDelayAsync().ConfigureAwait(false);
+                    }
+                }
+            }
+            catch (OperationCanceledException) { }
+        }, token);
+    }
+
+    public void StopBackgroundLoops()
+    {
+        try
+        {
+            _autoRefreshCts?.Cancel();
+            _autoRefreshCts?.Dispose();
+            _autoRefreshCts = null;
+        }
+        catch { }
+    }
+
+    [RelayCommand]
+    public async Task UpdateShieldsListsAsync()
+    {
+        if (_api is null || IsUpdatingShields) return;
+        _dispatchUI(() =>
+        {
+            IsUpdatingShields = true;
+            StatusBannerMessage = "正在下載最新 AdGuard DNS / OISD 去廣告規則庫並編譯 .srs…";
+        });
+        try
+        {
+            var summary = await _api.UpdateShieldsListsAsync().ConfigureAwait(false);
+            var cfg = await _api.GetConfigAsync().ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                ConfigStore.LoadFromServer(cfg);
+                StatusBannerMessage = $"去廣告規則庫更新完成：{summary.TotalRules:N0} 條規則已生效";
+                LastError = null;
+            });
+        }
+        catch (Exception ex)
+        {
+            _dispatchUI(() => LastError = $"更新去廣告規則庫失敗：{ex.Message}");
+        }
+        finally
+        {
+            _dispatchUI(() => IsUpdatingShields = false);
+        }
+    }
+
+    private async Task ReloadConfigAfterShieldsSyncAsync(ShieldsUpdateSummary summary)
+    {
+        if (_api is null) return;
+        try
+        {
+            var cfg = await _api.GetConfigAsync().ConfigureAwait(false);
+            _dispatchUI(() =>
+            {
+                ConfigStore.LoadFromServer(cfg);
+                StatusBannerMessage = $"背景已同步最新去廣告規則庫（{summary.TotalRules:N0} 條規則）";
+            });
+        }
+        catch { }
     }
 
     public async Task RefreshLogsAsync(CancellationToken ct = default)

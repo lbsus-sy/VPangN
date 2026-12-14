@@ -367,6 +367,70 @@ func (e *SingBoxEngine) CheckExitIP(ctx context.Context, cfg *schema.VPangNConfi
 	return res
 }
 
+// CheckActiveDelay measures the live end-to-end real delay (URLTest) through the currently active
+// proxy outbound so the Dashboard can display real-time latency with manual + 60s auto-refresh.
+func (e *SingBoxEngine) CheckActiveDelay(ctx context.Context, testURL string, timeout time.Duration) ActiveDelayResult {
+	if strings.TrimSpace(testURL) == "" {
+		testURL = DefaultRealDelayURL
+	}
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	st := e.Status()
+	res := ActiveDelayResult{
+		Running:          st.Running,
+		ActiveOutbound:   st.SelectedOutbound,
+		ResolvedOutbound: st.ResolvedOutbound,
+		RealDelayMs:      -1,
+		TestedAt:         time.Now().UTC().Format(time.RFC3339),
+	}
+	if !st.Running {
+		res.Error = "engine not running"
+		return res
+	}
+
+	e.mu.RLock()
+	inst := e.instance
+	e.mu.RUnlock()
+	if inst == nil {
+		res.Error = "engine instance unavailable"
+		return res
+	}
+
+	outTag := st.SelectedOutbound
+	if outTag == "" {
+		outTag = schema.TagProxySelect
+	}
+	out, ok := inst.Outbound().Outbound(outTag)
+	if !ok {
+		out, ok = inst.Outbound().Outbound(schema.TagProxySelect)
+	}
+	if !ok || out == nil {
+		res.Error = fmt.Sprintf("outbound %q unavailable", outTag)
+		return res
+	}
+
+	tCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	delay, err := urltest.URLTest(tCtx, testURL, out)
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	ms := int(delay)
+	if ms <= 0 {
+		ms = 1
+	}
+	res.RealDelayMs = ms
+	res.Reachable = true
+	// Re-read status in case urltest group updated its resolved leaf outbound during the probe
+	after := e.Status()
+	if after.ResolvedOutbound != "" {
+		res.ResolvedOutbound = after.ResolvedOutbound
+	}
+	return res
+}
+
 // VerifyWarpEndpoint tests an actual WireGuard handshake + HTTPS Cloudflare trace through an ephemeral
 // headless sing-box instance, guaranteeing the endpoint genuinely passes WARP traffic (warp=on/plus).
 func VerifyWarpEndpoint(

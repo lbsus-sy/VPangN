@@ -20,6 +20,7 @@ public sealed partial class NodesPage : Page
 
     private MainViewModel? _vm;
     private string _selectedSubFilter = FilterAll;
+    private int _gridColumns = 2;
 
     public NodesPage()
     {
@@ -33,6 +34,7 @@ public sealed partial class NodesPage : Page
         _vm = App.ViewModel;
         _vm.PropertyChanged += OnVmChanged;
         _vm.GroupsStateChanged += RefreshNodes;
+        _gridColumns = ActualWidth > 0 && ActualWidth < 680 ? 1 : 2;
         RefreshNodes();
     }
 
@@ -43,9 +45,22 @@ public sealed partial class NodesPage : Page
         _vm.GroupsStateChanged -= RefreshNodes;
     }
 
+    private void OnPageSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        int nextCols = e.NewSize.Width < 680 ? 1 : 2;
+        if (nextCols != _gridColumns)
+        {
+            _gridColumns = nextCols;
+            RefreshNodes();
+        }
+    }
+
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MainViewModel.UploadSpeedDisplay) or nameof(MainViewModel.DownloadSpeedDisplay) or nameof(MainViewModel.UptimeDisplay))
+        if (e.PropertyName is nameof(MainViewModel.UploadSpeedDisplay)
+            or nameof(MainViewModel.DownloadSpeedDisplay)
+            or nameof(MainViewModel.UptimeDisplay)
+            or nameof(MainViewModel.ActiveDelayLastUpdatedDisplay))
             return;
         RefreshNodes();
     }
@@ -60,16 +75,15 @@ public sealed partial class NodesPage : Page
     {
         if (_vm is null) return;
 
-        WarpAccountText.Text = _vm.WarpAccountStatus;
-        WarpEndpointText.Text = $"端點：{_vm.WarpEndpointDisplay}";
-        WarpLatencyText.Text = $"延遲：{_vm.WarpLatencyDisplay}";
+        WarpMetaLineText.Text = $"{_vm.WarpAccountStatus}  ·  端點：{_vm.WarpEndpointDisplay}  ·  延遲：{_vm.WarpLatencyDisplay}";
+        bool isWarpActive = string.Equals(_vm.SelectedOutbound, VPangNConstants.TagWarpBuiltin, StringComparison.OrdinalIgnoreCase);
+        BtnSelectWarp.Content = isWarpActive ? "✅ 使用中" : "選用 WARP";
 
         TestingProgressBar.Visibility = _vm.IsTestingNodes ? Visibility.Visible : Visibility.Collapsed;
         BtnTcping.IsEnabled = !_vm.IsTestingNodes;
         BtnRealDelay.IsEnabled = !_vm.IsTestingNodes;
         BtnSpeedTest.IsEnabled = !_vm.IsTestingNodes;
 
-        // If active subscription filter was deleted, reset to All
         if (_selectedSubFilter is not FilterAll and not FilterManual && GetActiveSubscription() is null)
         {
             _selectedSubFilter = FilterAll;
@@ -93,14 +107,28 @@ public sealed partial class NodesPage : Page
         NodeCountLabel.Text = $"{filtered.Count} / {_vm.Nodes.Count} 個節點";
         EmptyStateCard.Visibility = _vm.Nodes.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        // Render clean Hiddify-style 2-column (or 1-column on narrow windows) proxy card grid
         NodesListPanel.Children.Clear();
-        for (int i = 0; i < filtered.Count; i++)
+        int cols = Math.Max(1, _gridColumns);
+        for (int i = 0; i < filtered.Count; i += cols)
         {
-            var node = filtered[i];
-            int origIdx = _vm.Nodes.IndexOf(node);
-            bool isSelected = string.Equals(_vm.SelectedOutbound, node.Tag, StringComparison.OrdinalIgnoreCase);
-            bool isResolved = string.Equals(_vm.ResolvedOutbound, node.Tag, StringComparison.OrdinalIgnoreCase);
-            NodesListPanel.Children.Add(BuildNodeCard(node, origIdx, isSelected, isResolved));
+            var rowGrid = new Grid { ColumnSpacing = 12 };
+            for (int c = 0; c < cols; c++)
+            {
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            }
+
+            for (int c = 0; c < cols && i + c < filtered.Count; c++)
+            {
+                var node = filtered[i + c];
+                int origIdx = _vm.Nodes.IndexOf(node);
+                bool isSelected = string.Equals(_vm.SelectedOutbound, node.Tag, StringComparison.OrdinalIgnoreCase);
+                bool isResolved = string.Equals(_vm.ResolvedOutbound, node.Tag, StringComparison.OrdinalIgnoreCase);
+                var card = BuildHiddifyProxyCard(node, origIdx, isSelected, isResolved);
+                Grid.SetColumn(card, c);
+                rowGrid.Children.Add(card);
+            }
+            NodesListPanel.Children.Add(rowGrid);
         }
     }
 
@@ -163,9 +191,9 @@ public sealed partial class NodesPage : Page
             : sub.AutoGroupTag;
         bool isAutoSelected = string.Equals(_vm.SelectedOutbound, autoTag, StringComparison.OrdinalIgnoreCase);
         string resolvedHint = _vm.LiveGroupSelections.TryGetValue(autoTag, out var leaf) && !string.IsNullOrEmpty(leaf)
-            ? $"目前最快：{leaf}"
-            : "點擊右側按鈕立即自動挑選此訂閱內最快節點（斷線自動容災）";
-        ActiveSubMetaText.Text = $"{resolvedHint} · 上次同步 {(string.IsNullOrEmpty(sub.LastUpdated) ? "剛剛" : sub.LastUpdated)}";
+            ? $"目前自動最快：{leaf}"
+            : "點擊右側按鈕自動挑選此訂閱內最快節點（斷線自動容災）";
+        ActiveSubMetaText.Text = $"{resolvedHint} · 同步於 {(string.IsNullOrEmpty(sub.LastUpdated) ? "剛剛" : sub.LastUpdated)}";
         BtnSelectSubAuto.Content = isAutoSelected ? "✅ 已啟用自動最快" : "⚡ 連線此訂閱最快節點";
 
         if (sub.TrafficInfo is { TotalBytes: > 0 } ti)
@@ -183,101 +211,53 @@ public sealed partial class NodesPage : Page
         }
     }
 
-    private Border BuildNodeCard(NodeConfig node, int origIdx, bool isSelected, bool isResolved)
+    /// <summary>
+    /// Hiddify-inspired compact, click-anywhere proxy card:
+    ///   Top:    Flag + Node Name + overflow menu (⋯)
+    ///   Middle: Protocol / Transport pill + Active / Auto-Fastest badge
+    ///   Bottom: Crisp Real Delay indicator + optional TCPing & Speed MB/s badge
+    /// </summary>
+    private Border BuildHiddifyProxyCard(NodeConfig node, int origIdx, bool isSelected, bool isResolved)
     {
-        var grid = new Grid { ColumnSpacing = 12 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bool active = isSelected || isResolved;
+        var accent = isSelected ? Color.FromArgb(255, 16, 185, 129) : Color.FromArgb(255, 14, 165, 233);
+
+        var root = new StackPanel { Spacing = 8 };
+
+        // Row 1: Flag + Name + Overflow Menu (⋯)
+        var topRow = new Grid { ColumnSpacing = 8 };
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var flagText = new TextBlock
         {
             Text = string.IsNullOrEmpty(node.Region.FlagEmoji) ? "🌐" : node.Region.FlagEmoji,
-            FontSize = 24,
+            FontSize = 20,
             VerticalAlignment = VerticalAlignment.Center
         };
         Grid.SetColumn(flagText, 0);
-        grid.Children.Add(flagText);
+        topRow.Children.Add(flagText);
 
-        var info = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        titleRow.Children.Add(new TextBlock
+        var nameText = new TextBlock
         {
             Text = node.Tag,
-            FontSize = 15,
+            FontSize = 14,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
-        });
-
-        titleRow.Children.Add(MakePill(
-            node.Type.ToUpperInvariant() + (node.Tls.Reality.Enabled ? " · REALITY" : ""),
-            Color.FromArgb(255, 14, 165, 233),
-            Color.FromArgb(34, 14, 165, 233)));
-
-        if (isResolved && !isSelected)
-        {
-            titleRow.Children.Add(MakePill("⚡ 自動最快使用中", Color.FromArgb(255, 16, 185, 129), Color.FromArgb(34, 16, 185, 129)));
-        }
-
-        info.Children.Add(titleRow);
-        info.Children.Add(new TextBlock
-        {
-            Text = $"{node.Server}:{node.Port} · {node.Transport.Type.ToUpperInvariant()}" +
-                   (string.IsNullOrEmpty(node.Tls.UtlsFingerprint) ? "" : $" · uTLS {node.Tls.UtlsFingerprint}"),
-            FontSize = 12,
-            Foreground = (Brush)Application.Current.Resources["VpMutedText"]
-        });
-        Grid.SetColumn(info, 1);
-        grid.Children.Add(info);
-
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-
-        // Metric Pill 1: TCPing
-        if (node.LastLatencyMs != 0)
-        {
-            actions.Children.Add(MakeLatencyPill("TCP", node.LastLatencyMs));
-        }
-        // Metric Pill 2: Real Delay (URLTest)
-        if (node.LastRealDelayMs != 0)
-        {
-            actions.Children.Add(MakeLatencyPill("真延遲", node.LastRealDelayMs));
-        }
-        // Metric Pill 3: Real Download Speed (MB/s)
-        if (node.LastSpeedMBps != 0)
-        {
-            var spdText = Formatters.FormatSpeedMBps(node.LastSpeedMBps);
-            Color spdColor = node.LastSpeedMBps >= 5 ? Color.FromArgb(255, 16, 185, 129)
-                : node.LastSpeedMBps > 0 ? Color.FromArgb(255, 14, 165, 233)
-                : Color.FromArgb(255, 239, 68, 68);
-            actions.Children.Add(MakePill(spdText, spdColor, Color.FromArgb(30, spdColor.R, spdColor.G, spdColor.B)));
-        }
-
-        var selectBtn = new Button
-        {
-            Content = isSelected ? "使用中" : "選用",
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(12, 5, 12, 5)
         };
-        if (isSelected)
-        {
-            selectBtn.Background = new SolidColorBrush(Color.FromArgb(52, 16, 185, 129));
-            selectBtn.BorderBrush = new SolidColorBrush(Color.FromArgb(255, 16, 185, 129));
-        }
-        selectBtn.Click += async (_, _) =>
-        {
-            if (_vm is not null) await _vm.SelectGroupOutboundAsync(VPangNConstants.TagProxySelect, node.Tag);
-        };
-        actions.Children.Add(selectBtn);
+        Grid.SetColumn(nameText, 1);
+        topRow.Children.Add(nameText);
 
-        // Overflow menu per node: TCPing, Real Delay, SpeedTest, Share URI / QR, Edit, Delete
         var moreMenu = new MenuFlyout();
+        var mReal = new MenuFlyoutItem { Text = "⚡ 測真連接延遲 (Real Ping)" };
+        mReal.Click += async (_, _) => { if (_vm is not null) await _vm.TestNodesAsync("real", [node.Tag]); };
+        moreMenu.Items.Add(mReal);
+
         var mTcping = new MenuFlyoutItem { Text = "測 TCPing 延遲" };
         mTcping.Click += async (_, _) => { if (_vm is not null) await _vm.TestNodesAsync("tcping", [node.Tag]); };
         moreMenu.Items.Add(mTcping);
-
-        var mReal = new MenuFlyoutItem { Text = "測真連接延遲 (Real Ping)" };
-        mReal.Click += async (_, _) => { if (_vm is not null) await _vm.TestNodesAsync("real", [node.Tag]); };
-        moreMenu.Items.Add(mReal);
 
         var mSpeed = new MenuFlyoutItem { Text = "測真實下載速度 (MB/s)" };
         mSpeed.Click += async (_, _) => { if (_vm is not null) await _vm.SpeedTestNodesAsync([node.Tag]); };
@@ -307,30 +287,98 @@ public sealed partial class NodesPage : Page
         {
             Content = "⋯",
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 5, 10, 5),
+            Padding = new Thickness(8, 2, 8, 2),
+            Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)),
+            BorderThickness = new Thickness(0),
             Flyout = moreMenu
         };
-        actions.Children.Add(moreBtn);
+        moreBtn.Tapped += (_, e) => e.Handled = true;
+        Grid.SetColumn(moreBtn, 2);
+        topRow.Children.Add(moreBtn);
+        root.Children.Add(topRow);
 
-        Grid.SetColumn(actions, 2);
-        grid.Children.Add(actions);
+        // Row 2: Protocol + Transport + Active indicator
+        var metaRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        string protoLabel = node.Type.ToUpperInvariant() + (node.Tls.Reality.Enabled ? " · REALITY" : $" · {node.Transport.Type.ToUpperInvariant()}");
+        metaRow.Children.Add(MakePill(protoLabel, Color.FromArgb(255, 14, 165, 233), Color.FromArgb(26, 14, 165, 233)));
 
-        return new Border
+        if (isSelected)
+        {
+            metaRow.Children.Add(MakePill("● 使用中", Color.FromArgb(255, 16, 185, 129), Color.FromArgb(32, 16, 185, 129)));
+        }
+        else if (isResolved)
+        {
+            metaRow.Children.Add(MakePill("⚡ 自動最快", Color.FromArgb(255, 16, 185, 129), Color.FromArgb(32, 16, 185, 129)));
+        }
+        root.Children.Add(metaRow);
+
+        // Row 3: Endpoint subtitle + Right-aligned Hiddify latency & speed metrics
+        var bottomRow = new Grid { ColumnSpacing = 8 };
+        bottomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bottomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var addrText = new TextBlock
+        {
+            Text = $"{node.Server}:{node.Port}",
+            FontSize = 11,
+            Foreground = (Brush)Application.Current.Resources["VpMutedText"],
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        Grid.SetColumn(addrText, 0);
+        bottomRow.Children.Add(addrText);
+
+        var metrics = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        if (node.LastSpeedMBps > 0)
+        {
+            metrics.Children.Add(MakePill(
+                Formatters.FormatSpeedMBps(node.LastSpeedMBps),
+                Color.FromArgb(255, 16, 185, 129),
+                Color.FromArgb(26, 16, 185, 129)));
+        }
+        if (node.LastRealDelayMs != 0)
+        {
+            metrics.Children.Add(MakeLatencyPill(string.Empty, node.LastRealDelayMs));
+        }
+        else if (node.LastLatencyMs != 0)
+        {
+            metrics.Children.Add(MakeLatencyPill("TCP", node.LastLatencyMs));
+        }
+        else
+        {
+            metrics.Children.Add(MakePill("未測速", Color.FromArgb(255, 148, 163, 184), Color.FromArgb(24, 148, 163, 184)));
+        }
+        Grid.SetColumn(metrics, 1);
+        bottomRow.Children.Add(metrics);
+        root.Children.Add(bottomRow);
+
+        var card = new Border
         {
             Style = (Style)Application.Current.Resources["VpGlassCardStyle"],
-            Padding = new Thickness(16, 11, 16, 11),
-            BorderBrush = (isSelected || isResolved)
-                ? new SolidColorBrush(Color.FromArgb(200, 14, 165, 233))
+            Padding = new Thickness(14, 11, 14, 11),
+            BorderThickness = new Thickness(active ? 1.6 : 1),
+            BorderBrush = active
+                ? new SolidColorBrush(accent)
                 : (Brush)Application.Current.Resources["VpCardBorder"],
-            Child = grid
+            Child = root
         };
+        card.Tapped += async (_, _) =>
+        {
+            if (_vm is not null)
+            {
+                await _vm.SelectGroupOutboundAsync(VPangNConstants.TagProxySelect, node.Tag);
+            }
+        };
+        return card;
     }
 
     private static Border MakeLatencyPill(string prefix, int ms)
     {
-        string text = ms > 0 ? $"{prefix} {ms}ms" : $"{prefix} 逾時";
-        Color col = ms > 0 && ms < 180 ? Color.FromArgb(255, 16, 185, 129)
-            : ms >= 180 ? Color.FromArgb(255, 245, 158, 11)
+        string text = ms > 0
+            ? (string.IsNullOrEmpty(prefix) ? $"{ms} ms" : $"{prefix} {ms}ms")
+            : (string.IsNullOrEmpty(prefix) ? "逾時" : $"{prefix} 逾時");
+        Color col = ms > 0 && ms < 200 ? Color.FromArgb(255, 16, 185, 129)
+            : ms >= 200 ? Color.FromArgb(255, 245, 158, 11)
             : Color.FromArgb(255, 239, 68, 68);
         return MakePill(text, col, Color.FromArgb(28, col.R, col.G, col.B));
     }
@@ -338,7 +386,7 @@ public sealed partial class NodesPage : Page
     private static Border MakePill(string text, Color fg, Color bg) => new()
     {
         CornerRadius = new CornerRadius(999),
-        Padding = new Thickness(8, 3, 8, 3),
+        Padding = new Thickness(8, 2, 8, 2),
         Background = new SolidColorBrush(bg),
         Child = new TextBlock
         {
@@ -420,7 +468,6 @@ public sealed partial class NodesPage : Page
                 var text = (await data.GetTextAsync()).Trim();
                 if (!string.IsNullOrWhiteSpace(text))
                 {
-                    // Auto-detect if clipboard contains a remote subscription HTTP(S) URL!
                     if ((text.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
                         && !text.Contains('\n'))
                     {

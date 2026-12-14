@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
             scope = lifecycleScope
         )
         viewModel.initialize()
+        viewModel.startAutoRefreshLoop()
 
         // Bind live Go core events (pushed from libbox.aar via VPangNApplication) into ViewModel
         lifecycleScope.launch {
@@ -283,7 +284,7 @@ private fun VPangNMainScaffold(
                 modifier = Modifier.padding(innerPadding)
             ) { tab ->
                 when (tab) {
-                    0 -> DashboardScreen(uiState, configState, viewModel)
+                    0 -> DashboardScreen(uiState, configState, viewModel, onOpenNodes = { selectedNav = 1 })
                     1 -> NodesScreen(uiState, configState, viewModel)
                     2 -> GroupsAndShieldsScreen(uiState, configState, viewModel)
                     3 -> EditorScreen(uiState, configState, viewModel)

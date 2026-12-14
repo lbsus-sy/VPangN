@@ -14,7 +14,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -154,7 +156,30 @@ fun GroupsAndShieldsScreen(
                 }
 
                 item {
-                    Text("內建二進位 .srs 去廣告規則集", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("內建二進位 .srs 去廣告規則集", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            val totalRules = cfg.shields.lists.sumOf { it.ruleCount }
+                            Text(
+                                if (totalRules > 0) "已編譯 $totalRules 條規則" else "內建 300+ 核心規則並自動同步完整庫",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { viewModel.updateShieldsLists() },
+                            enabled = !uiState.isUpdatingShields
+                        ) {
+                            Text(if (uiState.isUpdatingShields) "更新中…" else "更新規則庫")
+                        }
+                    }
+                    if (uiState.isUpdatingShields) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    }
                 }
 
                 items(cfg.shields.lists, key = { it.tag }) { list ->
@@ -168,9 +193,13 @@ fun GroupsAndShieldsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(list.name.ifBlank { list.tag }, fontWeight = FontWeight.SemiBold)
-                                Text("層級：${Formatters.formatShieldsTier(list.tier)} · ${list.tag}.srs", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val countNote = if (list.ruleCount > 0) "${list.ruleCount} 條規則" else "內建種子規則"
+                                Text("$countNote · 等級 ${Formatters.formatShieldsTier(list.tier)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Text(if (list.enabled) "啟用中" else "停用", color = if (list.enabled) VPangNSemanticColors.EmeraldGreen else VPangNSemanticColors.DisconnectedSlate)
+                            Text(
+                                if (list.ruleCount >= 1000) "完整庫" else if (list.enabled) "啟用中" else "停用",
+                                color = if (list.enabled) VPangNSemanticColors.EmeraldGreen else VPangNSemanticColors.DisconnectedSlate
+                            )
                         }
                     }
                 }

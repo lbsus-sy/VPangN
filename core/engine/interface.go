@@ -84,6 +84,17 @@ type ExitIPCheckResult struct {
 	Error            string `json:"error,omitempty"`
 }
 
+// ActiveDelayResult reports the live end-to-end real delay of the currently active proxy outbound.
+type ActiveDelayResult struct {
+	Running          bool   `json:"running"`
+	ActiveOutbound   string `json:"active_outbound,omitempty"`
+	ResolvedOutbound string `json:"resolved_outbound,omitempty"`
+	RealDelayMs      int    `json:"real_delay_ms"`
+	Reachable        bool   `json:"reachable"`
+	TestedAt         string `json:"tested_at"`
+	Error            string `json:"error,omitempty"`
+}
+
 // ActiveConnectionInfo represents a live proxied TCP/UDP flow in the diagnostics inspector.
 type ActiveConnectionInfo struct {
 	ID            string `json:"id"`
@@ -136,6 +147,7 @@ type ProxyEngine interface {
 	TestNodes(ctx context.Context, cfg *schema.VPangNConfig, nodeTags []string, mode string, testURL string, timeout time.Duration) []NodePingResult
 	SpeedTestNodes(ctx context.Context, cfg *schema.VPangNConfig, nodeTags []string, testURL string, timeout time.Duration) []NodeSpeedResult
 	CheckExitIP(ctx context.Context, cfg *schema.VPangNConfig, timeout time.Duration) ExitIPCheckResult
+	CheckActiveDelay(ctx context.Context, testURL string, timeout time.Duration) ActiveDelayResult
 	ActiveConnections() []ActiveConnectionInfo
 	LogBuffer() *LogBuffer
 	TestRuleMatch(cfg *schema.VPangNConfig, query RuleMatchQuery) RuleMatchResult

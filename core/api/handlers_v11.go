@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -564,6 +565,104 @@ func (s *Server) handleCheckExitIP(w http.ResponseWriter, r *http.Request) {
 
 	res := s.engine.CheckExitIP(r.Context(), cfg, 7*time.Second)
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleActiveDelay(w http.ResponseWriter, r *http.Request) {
+	testURL := strings.TrimSpace(r.URL.Query().Get("url"))
+	res := s.engine.CheckActiveDelay(r.Context(), testURL, 5*time.Second)
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleUpdateShields(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	shieldsCopy := s.cfg.Shields
+	shieldsCopy.Lists = append([]schema.ShieldListConfig(nil), s.cfg.Shields.Lists...)
+	s.mu.RUnlock()
+
+	if shieldsCopy.Level == schema.ShieldsOff {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"updated_count": 0,
+			"total_rules":   0,
+			"lists":         []any{},
+			"message":       "VPangN Shields 目前已關閉",
+		})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	summary := s.shieldMgr.UpdateAllActiveLists(ctx, &shieldsCopy)
+
+	s.mu.Lock()
+	s.cfg.Shields.Lists = shieldsCopy.Lists
+	s.cfg.Touch()
+	_ = saveConfigFile(s.configPath, s.cfg)
+	cfgCopy, _ := s.cfg.Clone()
+	s.mu.Unlock()
+
+	if lb := s.engine.LogBuffer(); lb != nil {
+		lb.Append("info", "shields", fmt.Sprintf("去廣告規則庫更新完成：%d 份更新，共 %d 條規則", summary.UpdatedCount, summary.TotalRules))
+	}
+	if summary.UpdatedCount > 0 {
+		s.reloadIfRunning(r.Context(), cfgCopy)
+		s.broadcast(WSEvent{Type: "shields_updated", Data: summary})
+	}
+	writeJSON(w, http.StatusOK, summary)
+}
+
+// migrateLoadedConfig upgrades legacy v1.0 / v1.1 persisted configs automatically on startup:
+//  1. Fixes legacy dns-local UDP 1.1.1.1 -> OS local resolver
+//  2. Resets stale pre-v1.1 fake TCP-443 WARP endpoints (e.g. 188.114.96.205 · 3ms) to Cloudflare official endpoint
+//  3. Auto-heals saved WebSocket / HTTPUpgrade nodes (?ed=2048, bracketed Host, Host <-> SNI, http/1.1 ALPN)
+func migrateLoadedConfig(cfg *schema.VPangNConfig) bool {
+	if cfg == nil {
+		return false
+	}
+	changed := false
+
+	// 1. Migrate legacy dns-local UDP -> local
+	for i := range cfg.DNS.Servers {
+		if cfg.DNS.Servers[i].Tag == "dns-local" && cfg.DNS.Servers[i].Type == "udp" {
+			cfg.DNS.Servers[i].Type = "local"
+			cfg.DNS.Servers[i].Server = ""
+			cfg.DNS.Servers[i].ServerPort = 0
+			cfg.DNS.Servers[i].Detour = ""
+			changed = true
+		}
+	}
+
+	// 2. Reset stale pre-v1.1 fake TCP-443 WARP endpoints (3ms / 4ms fake latency on raw Cloudflare Anycast IP)
+	epAddr := strings.TrimSpace(cfg.Warp.Endpoint.Address)
+	if epAddr != "" && epAddr != warp.DefaultWARPEndpointHost && net.ParseIP(epAddr) != nil &&
+		cfg.Warp.Endpoint.LastLatencyMs > 0 && cfg.Warp.Endpoint.LastLatencyMs <= 12 {
+		cfg.Warp.Endpoint.Address = warp.DefaultWARPEndpointHost
+		cfg.Warp.Endpoint.Port = warp.DefaultWARPEndpointPort
+		cfg.Warp.Endpoint.LastLatencyMs = 0
+		changed = true
+	}
+
+	// 3. Auto-heal saved WebSocket / HTTPUpgrade nodes for Cloudflare / Railway / Hiddify parity
+	for i := range cfg.Nodes {
+		beforeHost := cfg.Nodes[i].Transport.Host
+		beforePath := cfg.Nodes[i].Transport.Path
+		beforeED := cfg.Nodes[i].Transport.MaxEarlyData
+		beforeSNI := cfg.Nodes[i].TLS.ServerName
+		parser.SyncTransportAndTLS(&cfg.Nodes[i].Transport, &cfg.Nodes[i].TLS)
+		if cfg.Nodes[i].Type == schema.NodeVLESS &&
+			cfg.Nodes[i].Transport.Type != "" && cfg.Nodes[i].Transport.Type != schema.TransportTCP &&
+			cfg.Nodes[i].Auth.Flow != "" {
+			cfg.Nodes[i].Auth.Flow = ""
+			changed = true
+		}
+		if cfg.Nodes[i].Transport.Host != beforeHost ||
+			cfg.Nodes[i].Transport.Path != beforePath ||
+			cfg.Nodes[i].Transport.MaxEarlyData != beforeED ||
+			cfg.Nodes[i].TLS.ServerName != beforeSNI {
+			changed = true
+		}
+	}
+
+	return changed
 }
 
 func (s *Server) handleGetLogs(w http.ResponseWriter, r *http.Request) {

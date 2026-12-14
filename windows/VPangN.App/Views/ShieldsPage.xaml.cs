@@ -48,28 +48,55 @@ public sealed partial class ShieldsPage : Page
         _suppress = false;
 
         StatsBadgeText.Text = $"{_vm.TodayBlockedCount:N0} 次 · 省下 {_vm.TodaySavedTrafficDisplay}";
+        BtnUpdateShields.IsEnabled = !_vm.IsUpdatingShields;
+        BtnUpdateShields.Content = _vm.IsUpdatingShields ? "更新中…" : "🔄 立即更新規則庫";
+        ShieldsUpdateBar.Visibility = _vm.IsUpdatingShields ? Visibility.Visible : Visibility.Collapsed;
+
+        int totalRules = _vm.ShieldLists.Sum(l => l.RuleCount);
+        TotalRulesHintText.Text = totalRules > 0
+            ? $"目前已編譯 {totalRules:N0} 條二進位 .srs 去廣告規則"
+            : "已內建 300+ 核心去廣告種子規則，背景自動同步完整規則庫";
 
         RuleListsPanel.Children.Clear();
         foreach (var list in _vm.ShieldLists)
         {
-            var row = new Grid();
-            row.Children.Add(new StackPanel
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var countLabel = list.RuleCount > 0 ? $"{list.RuleCount:N0} 條規則" : "內建種子規則";
+            var left = new StackPanel
             {
                 Children =
                 {
-                    new TextBlock { Text = list.Name, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
-                    new TextBlock { Text = $"{list.Tag} · 等級 {list.Tier}", FontSize = 11, Foreground = (Brush)Application.Current.Resources["VpMutedText"] }
+                    new TextBlock { Text = list.Name, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new TextBlock { Text = $"{countLabel} · 等級 {list.Tier}", FontSize = 11, Foreground = (Brush)Application.Current.Resources["VpMutedText"], TextTrimming = TextTrimming.CharacterEllipsis }
                 }
-            });
-            row.Children.Add(new Border
+            };
+            Grid.SetColumn(left, 0);
+            row.Children.Add(left);
+
+            var badge = new Border
             {
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Center,
                 CornerRadius = new CornerRadius(999),
                 Padding = new Thickness(8, 2, 8, 2),
-                Background = (Brush)Application.Current.Resources["VpSubtleSurface"],
-                Child = new TextBlock { Text = list.Format.ToUpperInvariant(), FontSize = 11 }
-            });
+                Background = list.RuleCount >= 1000
+                    ? new SolidColorBrush(Color.FromArgb(34, 16, 185, 129))
+                    : (Brush)Application.Current.Resources["VpSubtleSurface"],
+                Child = new TextBlock
+                {
+                    Text = list.RuleCount >= 1000 ? "完整規則庫" : list.Format.ToUpperInvariant(),
+                    FontSize = 11,
+                    Foreground = list.RuleCount >= 1000
+                        ? new SolidColorBrush(Color.FromArgb(255, 16, 185, 129))
+                        : (Brush)Application.Current.Resources["VpMutedText"]
+                }
+            };
+            Grid.SetColumn(badge, 1);
+            row.Children.Add(badge);
+
             RuleListsPanel.Children.Add(new Border
             {
                 Background = (Brush)Application.Current.Resources["VpSubtleSurface"],
@@ -128,5 +155,10 @@ public sealed partial class ShieldsPage : Page
     {
         if (_suppress || _vm is null) return;
         await _vm.SetShieldsLevelAsync(_vm.ShieldsLevel, QuicBlockSwitch.IsOn);
+    }
+
+    private async void OnUpdateShieldsClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is not null) await _vm.UpdateShieldsListsAsync();
     }
 }

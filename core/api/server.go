@@ -25,7 +25,7 @@ import (
 const (
 	ProductName    = "VPangN"
 	ProductSlogan  = "唯鵬鵬"
-	CoreAPIVersion = "1.1.0"
+	CoreAPIVersion = "1.2.0"
 )
 
 // ServerOptions configures VPangN's local HTTP REST + WebSocket control server.
@@ -120,6 +120,10 @@ func NewServer(opts ServerOptions) (*Server, error) {
 		loaded, err := loadConfigFile(configPath)
 		if err == nil && loaded != nil {
 			cfg = loaded
+			if migrateLoadedConfig(cfg) {
+				cfg.Touch()
+				_ = saveConfigFile(configPath, cfg)
+			}
 		} else {
 			cfg = schema.NewDefaultConfig()
 		}
@@ -157,8 +161,68 @@ func NewServer(opts ServerOptions) (*Server, error) {
 	s.stopBg = cancel
 	s.netWatch.Start(bgCtx)
 	s.startTelemetryLoop(bgCtx)
+	if opts.ShieldsManager == nil && cfg.Shields.Level != schema.ShieldsOff {
+		s.startBackgroundShieldsSync(bgCtx)
+	}
 
 	return s, nil
+}
+
+// startBackgroundShieldsSync asynchronously fetches full remote AdGuard DNS & OISD rule sets
+// on first launch or whenever active lists are still on offline seeds (< 1000 rules) or >24h old,
+// hot-reloading the engine seamlessly once binary .srs files compile.
+func (s *Server) startBackgroundShieldsSync(ctx context.Context) {
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
+
+		s.mu.RLock()
+		shieldsCopy := s.cfg.Shields
+		shieldsCopy.Lists = append([]schema.ShieldListConfig(nil), s.cfg.Shields.Lists...)
+		s.mu.RUnlock()
+
+		if shieldsCopy.Level == schema.ShieldsOff {
+			return
+		}
+		needsSync := false
+		for _, l := range shields.ActiveLists(&shieldsCopy) {
+			if l.RuleCount < 1000 || strings.TrimSpace(l.LastUpdated) == "" {
+				needsSync = true
+				break
+			}
+			if ts, err := time.Parse(time.RFC3339, l.LastUpdated); err != nil || time.Since(ts) > 24*time.Hour {
+				needsSync = true
+				break
+			}
+		}
+		if !needsSync {
+			return
+		}
+
+		syncCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		summary := s.shieldMgr.UpdateAllActiveLists(syncCtx, &shieldsCopy)
+		if ctx.Err() != nil {
+			return
+		}
+		if summary.UpdatedCount > 0 {
+			s.mu.Lock()
+			s.cfg.Shields.Lists = shieldsCopy.Lists
+			s.cfg.Touch()
+			_ = saveConfigFile(s.configPath, s.cfg)
+			cfgCopy, _ := s.cfg.Clone()
+			s.mu.Unlock()
+
+			if lb := s.engine.LogBuffer(); lb != nil {
+				lb.Append("info", "shields", fmt.Sprintf("已於背景自動同步最新去廣告規則庫（共 %d 條規則）", summary.TotalRules))
+			}
+			s.reloadIfRunning(ctx, cfgCopy)
+			s.broadcast(WSEvent{Type: "shields_updated", Data: summary})
+		}
+	}()
 }
 
 func (s *Server) broadcast(ev WSEvent) {
@@ -272,12 +336,14 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("PUT /api/v1/shields/level", s.withAuth(s.handleSetShieldsLevel))
 	mux.HandleFunc("GET /api/v1/shields/stats", s.withAuth(s.handleShieldsStats))
+	mux.HandleFunc("POST /api/v1/shields/update", s.withAuth(s.handleUpdateShields))
 
 	mux.HandleFunc("POST /api/v1/routing/test", s.withAuth(s.handleTestRuleMatch))
 	mux.HandleFunc("PUT /api/v1/routing/mode", s.withAuth(s.handleSetRoutingMode))
 
 	mux.HandleFunc("GET /api/v1/system/status", s.withAuth(s.handleSystemStatus))
 	mux.HandleFunc("GET /api/v1/system/ip-check", s.withAuth(s.handleCheckExitIP))
+	mux.HandleFunc("GET /api/v1/system/active-delay", s.withAuth(s.handleActiveDelay))
 	mux.HandleFunc("PUT /api/v1/system/tun", s.withAuth(s.handleSetTun))
 	mux.HandleFunc("PUT /api/v1/system/proxy", s.withAuth(s.handleSetSystemProxy))
 	mux.HandleFunc("POST /api/v1/system/reset-network", s.withAuth(s.handleResetNetwork))
@@ -796,6 +862,12 @@ func (s *Server) handleWarpRegister(w http.ResponseWriter, r *http.Request) {
 	_ = saveConfigFile(s.configPath, s.cfg)
 	s.mu.Unlock()
 
+	// Convert []uint8 (which encoding/json marshals as Base64 string!) into []int for C# / Kotlin List<int>.
+	reservedInts := make([]int, len(acc.Reserved))
+	for i, b := range acc.Reserved {
+		reservedInts[i] = int(b)
+	}
+
 	// Never expose plaintext PrivateKey or AccessToken over HTTP API
 	writeJSON(w, http.StatusOK, map[string]any{
 		"newly_registered": newlyCreated,
@@ -803,7 +875,7 @@ func (s *Server) handleWarpRegister(w http.ResponseWriter, r *http.Request) {
 		"public_key":       acc.PublicKey,
 		"ipv4":             acc.IPv4,
 		"ipv6":             acc.IPv6,
-		"reserved":         acc.Reserved,
+		"reserved":         reservedInts,
 		"endpoint_host":    acc.EndpointHost,
 		"endpoint_port":    acc.EndpointPort,
 	})

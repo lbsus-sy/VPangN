@@ -375,6 +375,7 @@ data class ShieldListConfig(
     val enabled: Boolean = true,
     @SerialName("update_interval_hours") val updateIntervalHours: Int = 24,
     @SerialName("rule_count") val ruleCount: Int = 0,
+    @SerialName("last_updated") val lastUpdated: String = "",
     val etag: String = ""
 )
 
@@ -653,6 +654,33 @@ data class ExitIPCheckResult(
 )
 
 @Serializable
+data class ActiveDelayResult(
+    val running: Boolean = false,
+    @SerialName("active_outbound") val activeOutbound: String = "",
+    @SerialName("resolved_outbound") val resolvedOutbound: String = "",
+    @SerialName("real_delay_ms") val realDelayMs: Int = -1,
+    val reachable: Boolean = false,
+    @SerialName("tested_at") val testedAt: String = "",
+    val error: String = ""
+)
+
+@Serializable
+data class ShieldsListUpdateResult(
+    val tag: String = "",
+    val name: String = "",
+    val updated: Boolean = false,
+    @SerialName("rule_count") val ruleCount: Int = 0,
+    val error: String = ""
+)
+
+@Serializable
+data class ShieldsUpdateSummary(
+    @SerialName("updated_count") val updatedCount: Int = 0,
+    @SerialName("total_rules") val totalRules: Int = 0,
+    val lists: List<ShieldsListUpdateResult> = emptyList()
+)
+
+@Serializable
 data class LogEntryDto(
     val id: Long = 0,
     val timestamp: String = "",
@@ -689,6 +717,7 @@ data class WarpRegisterResponse(
     @SerialName("newly_registered") val newlyRegistered: Boolean = false,
     @SerialName("account_id") val accountId: String = "",
     val ipv4: String = "",
+    val reserved: List<Int> = emptyList(),
     @SerialName("endpoint_host") val endpointHost: String = "",
     @SerialName("endpoint_port") val endpointPort: Int = 2408
 )

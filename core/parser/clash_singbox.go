@@ -197,7 +197,7 @@ func tryParseClashYAML(raw string) ([]schema.NodeConfig, []string, bool) {
 					WGPublicKey:      mapString(p, "public-key"),
 					WGPresharedKey:   mapString(p, "pre-shared-key"),
 					WGLocalAddresses: addrs,
-					WGReserved:       mapUint8Slice(p, "reserved"),
+					WGReserved:       mapIntSlice(p, "reserved"),
 					WGMTU:            mapInt(p, "mtu"),
 				},
 			}
@@ -230,6 +230,10 @@ func tryParseClashYAML(raw string) ([]schema.NodeConfig, []string, bool) {
 		}
 
 		if node != nil {
+			SyncTransportAndTLS(&node.Transport, &node.TLS)
+			if node.Type == schema.NodeVLESS && node.Transport.Type != "" && node.Transport.Type != schema.TransportTCP {
+				node.Auth.Flow = ""
+			}
 			nodes = append(nodes, *node)
 		}
 	}
@@ -245,14 +249,25 @@ func parseClashTransport(p map[string]any) schema.NodeTransportConfig {
 		if ws := mapSubMap(p, "ws-opts"); ws != nil {
 			tr.Path = mapString(ws, "path")
 			if hdrs := mapSubMap(ws, "headers"); hdrs != nil {
-				tr.Host = mapString(hdrs, "Host")
-				if tr.Host == "" {
-					tr.Host = mapString(hdrs, "host")
+				for k, v := range hdrs {
+					val := firstStringValue(v)
+					if val == "" {
+						continue
+					}
+					if strings.EqualFold(k, "Host") {
+						tr.Host = val
+					} else {
+						if tr.Headers == nil {
+							tr.Headers = make(map[string]string)
+						}
+						tr.Headers[k] = val
+					}
 				}
 			}
 			tr.MaxEarlyData = mapInt(ws, "max-early-data")
 			tr.EarlyDataHeader = mapString(ws, "early-data-header-name")
 		}
+		NormalizeWSPathEarlyData(&tr)
 	case schema.TransportGRPC:
 		if g := mapSubMap(p, "grpc-opts"); g != nil {
 			tr.ServiceName = mapString(g, "grpc-service-name")
@@ -405,6 +420,10 @@ func tryParseSingBoxJSON(raw string) ([]schema.NodeConfig, []string, bool) {
 			continue
 		}
 		if node != nil {
+			SyncTransportAndTLS(&node.Transport, &node.TLS)
+			if node.Type == schema.NodeVLESS && node.Transport.Type != "" && node.Transport.Type != schema.TransportTCP {
+				node.Auth.Flow = ""
+			}
 			nodes = append(nodes, *node)
 		}
 	}
@@ -423,14 +442,47 @@ func parseSingBoxTransport(m map[string]any) schema.NodeTransportConfig {
 		MaxEarlyData:    mapInt(m, "max_early_data"),
 		EarlyDataHeader: mapString(m, "early_data_header_name"),
 	}
-	if h := mapString(m, "host"); h != "" {
-		tr.Host = h
-	} else if hosts := mapStringSlice(m, "host"); len(hosts) > 0 {
+	if hosts := mapStringSlice(m, "host"); len(hosts) > 0 {
 		tr.Host = hosts[0]
-	} else if hdrs := mapSubMap(m, "headers"); hdrs != nil {
-		tr.Host = mapString(hdrs, "Host")
+	} else if h := mapString(m, "host"); h != "" {
+		tr.Host = h
 	}
+	if hdrs := mapSubMap(m, "headers"); hdrs != nil {
+		for k, v := range hdrs {
+			val := firstStringValue(v)
+			if val == "" {
+				continue
+			}
+			if strings.EqualFold(k, "Host") {
+				if tr.Host == "" {
+					tr.Host = val
+				}
+			} else {
+				if tr.Headers == nil {
+					tr.Headers = make(map[string]string)
+				}
+				tr.Headers[k] = val
+			}
+		}
+	}
+	NormalizeWSPathEarlyData(&tr)
 	return tr
+}
+
+func firstStringValue(v any) string {
+	switch s := v.(type) {
+	case string:
+		return strings.TrimSpace(s)
+	case []string:
+		if len(s) > 0 {
+			return strings.TrimSpace(s[0])
+		}
+	case []any:
+		if len(s) > 0 {
+			return strings.TrimSpace(fmt.Sprintf("%v", s[0]))
+		}
+	}
+	return ""
 }
 
 func parseSingBoxTLS(m map[string]any) schema.NodeTLSConfig {
@@ -549,7 +601,7 @@ func mapStringSlice(m map[string]any, key string) []string {
 	}
 }
 
-func mapUint8Slice(m map[string]any, key string) []uint8 {
+func mapIntSlice(m map[string]any, key string) []int {
 	if m == nil {
 		return nil
 	}
@@ -558,10 +610,10 @@ func mapUint8Slice(m map[string]any, key string) []uint8 {
 		return nil
 	}
 	if arr, ok := v.([]any); ok {
-		out := make([]uint8, 0, len(arr))
+		out := make([]int, 0, len(arr))
 		for _, item := range arr {
 			if n, err := anyToInt(item); err == nil && n >= 0 && n <= 255 {
-				out = append(out, uint8(n))
+				out = append(out, n)
 			}
 		}
 		return out

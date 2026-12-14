@@ -2,6 +2,7 @@ package io.vpangn.app.ui.screens
 
 import android.graphics.BitmapFactory
 import android.util.Base64
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -398,20 +400,33 @@ fun NodesScreen(
                 }
             }
         } else {
-            items(filteredNodes, key = { it.id.ifBlank { it.tag } }) { node ->
-                val active = uiState.engine.selectedOutbound == node.tag
-                val resolved = uiState.engine.resolvedOutbound == node.tag
-                NodeCardItem(
-                    node = node,
-                    active = active,
-                    resolved = resolved,
-                    onSelect = { viewModel.selectOutbound(VPangNConstants.TAG_PROXY_SELECT, node.tag) },
-                    onTcping = { viewModel.testNodes("tcping", listOf(node.tag)) },
-                    onRealDelay = { viewModel.testNodes("real", listOf(node.tag)) },
-                    onSpeedTest = { viewModel.speedTestNodes(listOf(node.tag)) },
-                    onShare = { viewModel.requestShareNode(node.id.ifBlank { node.tag }) },
-                    onDelete = { viewModel.deleteNodeById(node.id) }
-                )
+            // Hiddify-style clean 2-column compact proxy card grid
+            items(filteredNodes.chunked(2)) { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEach { node ->
+                        val active = uiState.engine.selectedOutbound == node.tag
+                        val resolved = uiState.engine.resolvedOutbound == node.tag
+                        Box(modifier = Modifier.weight(1f)) {
+                            NodeCardItem(
+                                node = node,
+                                active = active,
+                                resolved = resolved,
+                                onSelect = { viewModel.selectOutbound(VPangNConstants.TAG_PROXY_SELECT, node.tag) },
+                                onTcping = { viewModel.testNodes("tcping", listOf(node.tag)) },
+                                onRealDelay = { viewModel.testNodes("real", listOf(node.tag)) },
+                                onSpeedTest = { viewModel.speedTestNodes(listOf(node.tag)) },
+                                onShare = { viewModel.requestShareNode(node.id.ifBlank { node.tag }) },
+                                onDelete = { viewModel.deleteNodeById(node.id) }
+                            )
+                        }
+                    }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
             }
         }
     }
@@ -538,45 +553,42 @@ private fun NodeCardItem(
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val highlight = active || resolved
+    val borderColor = if (active) VPangNSemanticColors.EmeraldGreen
+        else if (resolved) VPangNSemanticColors.ElectricBlue
+        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
 
     Card(
         onClick = onSelect,
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(if (highlight) 1.5.dp else 1.dp, borderColor),
         colors = CardDefaults.cardColors(
-            containerColor = if (active || resolved) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            containerColor = if (highlight) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
+            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
         )
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        "${node.displayFlag} ${node.tag}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        "${node.type.uppercase()} · ${node.server}:${node.port} · ${node.transport.type.uppercase()}" +
-                            if (resolved && !active) " · ⚡自動最快使用中" else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    "${node.displayFlag} ${node.tag}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Box {
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = "節點操作")
+                    IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(26.dp)) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "節點操作", modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(text = { Text("⚡ 測真連接延遲 (Real Ping)") }, onClick = { menuExpanded = false; onRealDelay() })
                         DropdownMenuItem(text = { Text("測 TCPing") }, onClick = { menuExpanded = false; onTcping() })
-                        DropdownMenuItem(text = { Text("測真連接延遲 (Real Ping)") }, onClick = { menuExpanded = false; onRealDelay() })
                         DropdownMenuItem(text = { Text("測真實下載速度 (MB/s)") }, onClick = { menuExpanded = false; onSpeedTest() })
                         HorizontalDivider()
                         DropdownMenuItem(text = { Text("複製連結 / 顯示 QR 碼") }, onClick = { menuExpanded = false; onShare() })
@@ -585,33 +597,49 @@ private fun NodeCardItem(
                 }
             }
 
-            // Metrics Badges Row: TCPing | Real Delay | Speed MB/s
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (node.lastLatencyMs != 0) {
+            // Compact Protocol & Active Status Line
+            Text(
+                buildString {
+                    append(node.type.uppercase())
+                    append(" · ")
+                    append(if (node.tls.reality.enabled) "REALITY" else node.transport.type.uppercase())
+                    if (active) append(" · 使用中")
+                    else if (resolved) append(" · ⚡最快")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (highlight) VPangNSemanticColors.EmeraldGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            // Crisp Hiddify-style Metrics Row: Real Delay (or TCPing) + Speed MB/s
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (node.lastRealDelayMs != 0) {
+                    MetricBadge(
+                        text = if (node.lastRealDelayMs > 0) "${node.lastRealDelayMs} ms" else "逾時",
+                        color = latencyColor(node.lastRealDelayMs)
+                    )
+                } else if (node.lastLatencyMs != 0) {
                     MetricBadge(
                         text = if (node.lastLatencyMs > 0) "TCP ${node.lastLatencyMs}ms" else "TCP 逾時",
                         color = latencyColor(node.lastLatencyMs)
                     )
-                }
-                if (node.lastRealDelayMs != 0) {
-                    MetricBadge(
-                        text = if (node.lastRealDelayMs > 0) "真延遲 ${node.lastRealDelayMs}ms" else "真延遲 失敗",
-                        color = latencyColor(node.lastRealDelayMs)
+                } else {
+                    Text(
+                        "未測速",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (node.lastSpeedMBps != 0.0) {
-                    val spdColor = when {
-                        node.lastSpeedMBps >= 5.0 -> VPangNSemanticColors.EmeraldGreen
-                        node.lastSpeedMBps > 0.0 -> VPangNSemanticColors.ElectricBlue
-                        else -> VPangNSemanticColors.DangerRed
-                    }
-                    MetricBadge(text = Formatters.formatSpeedMBps(node.lastSpeedMBps), color = spdColor)
-                }
-                if (node.lastLatencyMs == 0 && node.lastRealDelayMs == 0 && node.lastSpeedMBps == 0.0) {
-                    Text(
-                        if (active) "使用中" else "點擊熱切換",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+
+                if (node.lastSpeedMBps > 0.0) {
+                    MetricBadge(
+                        text = Formatters.formatSpeedMBps(node.lastSpeedMBps),
+                        color = VPangNSemanticColors.EmeraldGreen
                     )
                 }
             }
